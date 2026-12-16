@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null,commandRevision=0,eqReady=false,eqBusy=false,radioQuery=null,radioOffset=0,radioBusy=false;
 const vol=$('volume');
 const defaultArtwork='/static/bac-logo.webp';
-let artworkURL='';
+let artworkURL='',currentSource='',sourceRequest=0;
 function cleanMeta(value){
   const t=String(value??'').trim();
   return /^(unknown|unbekannt|null|none|n\/a|-)$/i.test(t)?'':t;
@@ -28,7 +28,9 @@ function renderPlayback(data){
   if(artist&&!isStreamURL(artist)&&!details.includes(artist)&&artist.toLowerCase()!==known.toLowerCase())details.push(artist);
   $('artist').textContent=details.join(' · ');
   $('album').textContent=isStreamURL(album)?'':album;
-  $('mode').textContent=station?'Internetradio':(data.mode?'Quelle '+data.mode:'Audio');
+  currentSource=data.source?.id||'';
+  $('mode').textContent=data.source?.label||(station?'Internetradio':'Audio');
+  updateSourceButtons();
   artwork(station);
   $('playbackWave').classList.toggle('playing',data.status==='play'||data.status==='playing');
 }
@@ -49,10 +51,11 @@ function controls(){
   $('infoStatus').textContent=active?(online?'Online':'Nicht verbunden'):'Kein Player';
   $('infoStatus').classList.toggle('info-online',!!active&&online);
   document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
+  $('openSources').disabled=!active||!online||busy;updateSourceButtons();
   vol.disabled=!enabled;$('eqRefresh').disabled=!active||eqBusy;$('openEq').disabled=!active;for(const band of ['bass','treble'])$(band).disabled=!enabled||!eqReady||eqBusy;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
 }
 function resetStatus(){
-  online=false;muted=false;drag=false;$('connection').classList.remove('online');
+  online=false;currentSource='';muted=false;drag=false;$('connection').classList.remove('online');
   $('connection').lastChild.textContent=active?' Verbinde …':' Nicht verbunden';
   $('title').textContent='Keine Wiedergabe';$('artist').textContent='';$('album').textContent='';
   $('mode').textContent='Audio';artwork(null);$('playbackWave').classList.remove('playing');$('state').textContent='–';$('volumeText').textContent='–';vol.value=0;$('mute').textContent='Stumm';controls();
@@ -84,6 +87,7 @@ async function loadDevices(preferred){
 }
 async function selectDevice(id){
   if(id&&!devices.some(d=>d.id===id))return;
+  if($('sourcesDialog').open)$('sourcesDialog').close();sourceRequest++;
   active=id;epoch++;$('device').value=id;try{localStorage.setItem('bac.device',id);}catch{}
   const d=current();$('subtitle').textContent=d?'Steuerung · '+d.name:'Wähle einen Player aus.';
   $('infoName').textContent=d?.name||'–';$('infoModel').textContent=d?.model||'–';$('infoIp').textContent=d?.ip||'–';$('infoPort').textContent=d?.port||'–';
@@ -171,6 +175,44 @@ async function setTone(band,value){
   catch(e){if(id===active&&stamp===epoch){resetEq();$('eqStatus').textContent=e.message;}}
   finally{eqBusy=false;controls();}
 }
+function updateSourceButtons(){
+  for(const b of $('sourceOptions').querySelectorAll('button')){
+    const selected=b.dataset.source===currentSource;
+    b.classList.toggle('source-active',selected);
+    b.setAttribute('aria-pressed',String(selected));
+    b.disabled=!active||!online||busy;
+    b.querySelector('small').textContent=selected?'Aktiv':b.dataset.kind;
+  }
+}
+async function openSources(){
+  if(!active||!online||busy)return;
+  const id=active,stamp=epoch,request=++sourceRequest;
+  $('sourcePlayer').textContent=current()?.name||'';
+  $('sourceStatus').textContent='Verfügbare Quellen werden geprüft …';
+  $('sourceHint').textContent='';$('sourceOptions').replaceChildren();
+  if(!$('sourcesDialog').open)$('sourcesDialog').showModal();
+  try{
+    const data=await api(route(id,'sources'));
+    if(id!==active||stamp!==epoch||request!==sourceRequest||!$('sourcesDialog').open)return;
+    $('sourceStatus').textContent=data.inputs_detected?'':'Externe Eingänge konnten nicht erkannt werden.';
+    for(const source of data.sources){
+      const b=btn('',async()=>{
+        if(id!==active||stamp!==epoch||busy)return;
+        $('sourceHint').textContent='';
+        if(source.action==='radio'){$('sourcesDialog').close();$('openRadio').click();return;}
+        if(source.action==='guide'){$('sourceHint').textContent=source.hint;return;}
+        $('sourceStatus').textContent='Quellenwechsel wird gesendet …';
+        const ok=await action('source',{source:source.id},id);
+        if(id!==active||stamp!==epoch||request!==sourceRequest)return;
+        $('sourceStatus').textContent=ok?'Befehl bestätigt. Warte auf Rückmeldung des Players.':$('message').textContent;
+      },'secondary source-tile');
+      b.dataset.source=source.id;b.dataset.kind=source.action==='guide'?'Externe App':source.action==='radio'?'Sender wählen':'Umschalten';
+      b.append(node('strong',source.label),node('small',''));$('sourceOptions').append(b);
+    }
+    updateSourceButtons();
+  }catch(e){if(id===active&&stamp===epoch&&request===sourceRequest)$('sourceStatus').textContent=e.message;}
+}
+$('openSources').onclick=openSources;
 $('eqRefresh').onclick=loadEq;
 $('openEq').onclick=()=>{if(!active)return;$('eqDialog').showModal();loadEq();};
 $('openRadio').onclick=()=>{if(!$('radioDialog').open){$('manualStreamStatus').textContent='';$('radioDialog').showModal();}};

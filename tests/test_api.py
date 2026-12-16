@@ -1,4 +1,5 @@
 import os
+import json
 from html.parser import HTMLParser
 import sqlite3
 import tempfile
@@ -161,6 +162,47 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(r.json()["station"]["name"],"other.example.com")
         self.assertIsNone(r.json()["station"]["logo"])
 
+    def test_sources_detect_and_switch(self):
+        a=self.register("192.168.1.20","Kitchen","one")
+        b=self.register("192.168.1.21","Study","two")
+        self.client.post(f"/api/devices/{a}/favorites",json={"url":"https://example.com/radio","name":"Radio"})
+        main.remember_station(a,{"name":"Radio","url":"https://example.com/radio","logo":None})
+        main.remember_station(b,{"name":"Radio B","url":"https://example.com/b","logo":None})
+        def device_http(ip,command,timeout=4):
+            if command=="getStatusEx":
+                return json.dumps({"plm_support":"0x6" if ip.endswith(".20") else "0x8018","streams":"0x1" if ip.endswith(".20") else "0x0"})
+            return "OK"
+        with patch("main.http",side_effect=device_http) as call:
+            options=self.client.get(f"/api/devices/{a}/sources").json()
+            self.assertTrue(options["inputs_detected"])
+            self.assertEqual({x["id"] for x in options["sources"]},{"radio","wifi","airplay","spotify","line-in","bluetooth"})
+            other=self.client.get(f"/api/devices/{b}/sources").json()
+            self.assertEqual({x["id"] for x in other["sources"]},{"radio","wifi","spotify","udisk","optical","PCUSB"})
+            r=self.client.post(f"/api/devices/{a}/source",json={"source":"bluetooth"})
+            self.assertEqual(r.json(),{"ok":True,"requested_source":"bluetooth"})
+            call.assert_called_with("192.168.1.20","setPlayerCmd:switchmode:bluetooth")
+            self.assertEqual(self.client.post(f"/api/devices/{b}/source",json={"source":"bluetooth"}).status_code,400)
+            self.assertEqual(self.client.post(f"/api/devices/{a}/source",json={"source":"spotify"}).status_code,422)
+            self.assertEqual(self.client.post(f"/api/devices/{a}/source",json={"source":"wifi:inject"}).status_code,422)
+        with main.db() as c:
+            self.assertEqual([r["device_id"] for r in c.execute("SELECT device_id FROM now_playing")],[b])
+        with patch("main.http",return_value="FAIL"):
+            self.assertEqual(self.client.post(f"/api/devices/{b}/source",json={"source":"wifi"}).status_code,502)
+        with main.db() as c:self.assertIsNotNone(c.execute("SELECT 1 FROM now_playing WHERE device_id=?",(b,)).fetchone())
+
+    def test_source_status_and_unreported_inputs(self):
+        a=self.register("192.168.1.20","Kitchen","one")
+        for mode,expected in [("1","airplay"),("31","spotify"),("41","bluetooth"),("043","optical"),("11","udisk"),(0,"wifi"),("999","unknown")]:
+            with patch("main.status_data",return_value={"mode":mode,"status":"play","volume":20}):
+                self.assertEqual(self.client.get(f"/api/devices/{a}/status").json()["source"]["id"],expected)
+        for response in ["{}",'{"plm_support":"bad mask"}','{"plm_support":"0x0"}']:
+            with patch("main.http",return_value=response):
+                r=self.client.get(f"/api/devices/{a}/sources").json()
+                self.assertEqual({x["id"] for x in r["sources"]},{"wifi","radio","airplay","spotify"})
+                self.assertEqual(self.client.post(f"/api/devices/{a}/source",json={"source":"bluetooth"}).status_code,400)
+        with patch("main.http",side_effect=OSError):
+            self.assertFalse(self.client.get(f"/api/devices/{a}/sources").json()["inputs_detected"])
+
     def test_dashboard_dialog_placement(self):
         class LayoutParser(HTMLParser):
             void={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
@@ -186,9 +228,10 @@ class ApiTest(unittest.TestCase):
         self.assertTrue(inside("treble","eqDialog"))
         self.assertTrue(inside("radioSearch","radioDialog"))
         self.assertTrue(inside("radioResults","radioDialog"))
-        for element,dialog in (("openEq","eqDialog"),("openRadio","radioDialog")):
+        for element,dialog in (("openEq","eqDialog"),("openRadio","radioDialog"),("openSources","sourcesDialog")):
             self.assertEqual(layout.ids[element][0][1].get("aria-controls"),dialog)
             self.assertFalse(inside(element,dialog))
+        self.assertTrue(inside("sourceOptions","sourcesDialog"))
         self.assertIn("secondary-column",[attrs.get("class") for _,attrs in layout.ids["favorites"][0][2]])
         self.assertTrue(inside("stream","radioDialog"))
         self.assertTrue(inside("url","radioDialog"))

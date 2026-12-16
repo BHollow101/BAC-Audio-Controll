@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.4.0-beta.6"
+VERSION = "0.5.0-beta.1"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -36,6 +36,66 @@ SERVICES = {
     "RC": ("urn:schemas-upnp-org:service:RenderingControl:1", "/upnp/control/rendercontrol1"),
     "PQ": ("urn:schemas-wiimu-com:service:PlayQueue:1", "/upnp/control/PlayQueue1"),
 }
+
+# Arylic HTTP API: getStatusEx.plm_support bits and switchmode tokens.
+# https://developer.arylic.com/httpapi/
+INPUTS = {
+    "line-in": (1, "AUX / Line-In", "40"),
+    "bluetooth": (2, "Bluetooth", "41"),
+    "udisk": (3, "USB-Speicher", "11"),
+    "optical": (4, "Optisch", "43"),
+    "co-axial": (6, "Koaxial", "45"),
+    "line-in2": (8, "Line-In 2", "47"),
+    "PCUSB": (15, "USB-DAC", "51"),
+}
+SOURCE_MODES = {mode: (key, label) for key, (_, label, mode) in INPUTS.items()}
+SOURCE_MODES.update({
+    "0": ("wifi", "Bereit"), "1": ("airplay", "AirPlay"),
+    "2": ("wifi", "DLNA"), "10": ("wifi", "Netzwerk"),
+    "20": ("wifi", "Netzwerk"), "31": ("spotify", "Spotify Connect"),
+    "32": ("tidal", "TIDAL Connect"), "49": ("hdmi", "HDMI"),
+    "99": ("multiroom", "Multiroom"),
+})
+
+def source_state(data):
+    if data.get("station"):
+        return {"id": "radio", "label": "Internetradio"}
+    raw = str(data["mode"]) if data.get("mode") is not None else ""
+    mode = (raw.lstrip("0") or "0") if raw.isdigit() else raw
+    key, label = SOURCE_MODES.get(mode, ("unknown", "Audio" if not raw else f"Quelle {raw}"))
+    return {"id": key, "label": label}
+
+def mask_value(value):
+    # Documented masks are hexadecimal strings; some firmware sends integers.
+    if isinstance(value, bool): return None
+    if isinstance(value, int): return value if value >= 0 else None
+    if not isinstance(value, str) or not re.fullmatch(r"(?:0[xX])?[0-9a-fA-F]+", value.strip()):
+        return None
+    return int(value, 16)
+
+def source_options(ip):
+    try:
+        meta = json.loads(http(ip, "getStatusEx", timeout=3))
+        if not isinstance(meta, dict): meta = {}
+    except (OSError, ValueError):
+        meta = {}
+    mask = mask_value(meta.get("plm_support"))
+    streams = mask_value(meta.get("streams"))
+    options = [
+        {"id":"radio","label":"Internetradio","action":"radio"},
+        {"id":"wifi","label":"Netzwerk / WLAN","action":"switch"},
+    ]
+    if streams is None or streams & 1:
+        options.append({"id":"airplay","label":"Apple Music / AirPlay","action":"guide",
+                        "hint":"In Apple Music die AirPlay-Ausgabe öffnen und diesen Player wählen." +
+                        (" AirPlay-Unterstützung nicht bestätigt." if streams is None else "")})
+    options.append({"id":"spotify","label":"Spotify Connect","action":"guide",
+                    "hint":"In der Spotify-App verfügbare Geräte öffnen und diesen Player wählen, sofern er angeboten wird."})
+    if mask is not None:
+        for key,(bit,label,_) in INPUTS.items():
+            if mask & (1 << bit):
+                options.append({"id":key,"label":label,"action":"switch"})
+    return {"sources":options,"inputs_detected":mask is not None}
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -223,6 +283,8 @@ class VolumeStep(BaseModel):
 class Tone(BaseModel):
     band:Literal["bass","treble"]
     value:int=Field(ge=-5,le=5)
+class SourceSelection(BaseModel):
+    source:Literal["wifi","line-in","bluetooth","udisk","optical","co-axial","line-in2","PCUSB"]
 class Mute(BaseModel):
     value:bool
 class Stream(BaseModel):
@@ -477,8 +539,29 @@ def status(did:str):
     def run():
         data=status_data(d["ip"])
         data["station"]=playback_station(did,data)
+        data["source"]=source_state(data)
         return data
     return device_call(run)
+@app.get("/api/devices/{did}/sources")
+def sources(did:str):
+    d=get_device(did)
+    return device_call(lambda:source_options(d["ip"]))
+
+@app.post("/api/devices/{did}/source")
+def select_source(did:str,body:SourceSelection):
+    d=get_device(did)
+    def run():
+        if body.source != "wifi":
+            available=source_options(d["ip"])["sources"]
+            if not any(item["id"]==body.source and item["action"]=="switch" for item in available):
+                raise HTTPException(400,"Quelle wird vom Player nicht als verfügbar gemeldet.")
+        result=http(d["ip"],"setPlayerCmd:switchmode:"+body.source)
+        if result.strip().upper()!="OK":
+            raise HTTPException(502,"Player hat den Quellenwechsel nicht bestätigt.")
+        remember_station(did,None)
+        return {"ok":True,"requested_source":body.source}
+    return device_call(run)
+
 @app.get("/api/devices/{did}/stations")
 def stations(did:str):
     get_device(did)

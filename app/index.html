@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BAC Audio Control</title><link rel="icon" href="/static/bac-logo.webp">
-<link rel="stylesheet" href="/static/style.css"><script defer src="/static/dashboard.js"></script>
+<link rel="stylesheet" href="/static/style.css?v=0.5.0-beta.1"><script defer src="/static/dashboard.js?v=0.5.0-beta.1"></script>
 </head>
 <body>
 <div class="shell">
@@ -19,7 +19,7 @@
 <div class="media"><div class="art"><img id="nowArt" src="/static/bac-logo.webp" alt="BAC Audio Control" referrerpolicy="no-referrer"></div><div class="track"><p id="mode" class="muted">Audio</p><h3 id="title">Keine Wiedergabe</h3><p id="artist"></p><p id="album" class="muted"></p><div id="playbackWave" class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div></div>
 <div class="transport"><button data-action="Stop" title="Stopp" aria-label="Stopp">■</button><button data-action="Play" class="play" title="Abspielen" aria-label="Abspielen">▶</button><button data-action="Pause" title="Pause" aria-label="Pause">Ⅱ</button></div>
 <div class="volume"><button id="mute" class="secondary">Stumm</button><label for="volume">Lautstärke</label><output id="volumeText">–</output><div class="volume-control"><button type="button" class="secondary step-volume" id="volumeDown" data-volume-step="-5" aria-label="Lautstärke um 5 Prozentpunkte verringern" title="−5 Prozentpunkte" disabled>−</button><input id="volume" type="range" min="0" max="100" value="0" disabled><button type="button" class="secondary step-volume" id="volumeUp" data-volume-step="5" aria-label="Lautstärke um 5 Prozentpunkte erhöhen" title="+5 Prozentpunkte" disabled>+</button></div></div>
-<div class="player-tools"><button type="button" id="openEq" class="secondary" aria-haspopup="dialog" aria-controls="eqDialog">♫ Equalizer</button><button type="button" id="openRadio" class="secondary" aria-haspopup="dialog" aria-controls="radioDialog">◉ Internetradio</button></div>
+<div class="player-tools"><button type="button" id="openSources" class="secondary" aria-haspopup="dialog" aria-controls="sourcesDialog">⇄ Quellen</button><button type="button" id="openEq" class="secondary" aria-haspopup="dialog" aria-controls="eqDialog">♫ Equalizer</button><button type="button" id="openRadio" class="secondary" aria-haspopup="dialog" aria-controls="radioDialog">◉ Internetradio</button></div>
 </section>
 
 </div>
@@ -30,8 +30,11 @@
 </div>
 
 <p id="message" role="status" aria-live="polite"></p>
-</main><footer><span>BAC Audio Control</span><span>0.4.0 beta.6 · Lokales Heimnetz</span></footer>
+</main><footer><span>BAC Audio Control</span><span>0.5.0 beta.1 · Lokales Heimnetz</span></footer>
 </div>
+<dialog id="sourcesDialog" class="source-dialog" aria-labelledby="sourcesHeading"><form method="dialog" class="dialog-heading"><h2 id="sourcesHeading">Wiedergabequellen</h2><button aria-label="Schließen" class="secondary">✕</button></form>
+<p class="muted" id="sourcePlayer"></p><p id="sourceStatus" role="status" aria-live="polite"></p>
+<div id="sourceOptions" class="source-grid"></div><p id="sourceHint" class="muted" role="status"></p></dialog>
 <dialog id="eqDialog" class="equalizer" aria-labelledby="eqHeading"><form method="dialog" class="dialog-heading"><h2 id="eqHeading">Klang &amp; Equalizer</h2><button aria-label="Schließen" class="secondary">✕</button></form><div class="eq-actions"><button id="eqRefresh" type="button" class="secondary">↻ Klang prüfen</button></div>
 <p id="eqStatus" class="muted" aria-live="polite">Bass und Höhen am ausgewählten Player prüfen.</p>
 <div class="tone-grid">

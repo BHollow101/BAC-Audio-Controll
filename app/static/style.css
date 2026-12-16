@@ -55,3 +55,15 @@
 #manualStreamStatus{margin:8px 0 0;font-size:13px}
 @media(max-width:760px){.columns{grid-template-columns:1fr}.secondary-column .station-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#radioDialog .manual-stream-form{grid-template-columns:1fr}}
 @media(max-width:340px){.secondary-column .station-grid{grid-template-columns:1fr}}
+
+/* Compact source selection keeps the playback dashboard uncluttered. */
+.player-tools{grid-template-columns:repeat(3,minmax(0,1fr))}
+.source-dialog{width:min(540px,calc(100% - 24px))}
+.source-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.source-tile{min-height:76px;text-align:left;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;white-space:normal}
+.source-tile small{color:var(--muted);font-size:12px}
+.source-tile.source-active{border-color:var(--accent);background:#12373f}
+.source-tile.source-active small{color:var(--accent)}
+#sourceHint:not(:empty){border:1px solid var(--line);border-radius:10px;padding:12px;line-height:1.5}
+#sourceHint:empty,#sourceStatus:empty{display:none}
+@media(max-width:390px){.player-tools button{font-size:12px;padding:10px 5px}}
