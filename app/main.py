@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.4"
+VERSION = "0.5.0-beta.5"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -538,25 +538,6 @@ def playback_station(did,data):
 class PowerSelection(BaseModel):
     action:Literal["on","off"]
 
-@app.post("/api/devices/{did}/power")
-def player_power(did:str,body:PowerSelection):
-    d=get_device(did)
-    def run():
-        command="MCU+POW+"+body.action.upper()
-        try:
-            with socket.create_connection((local_ip(d["ip"]),8899),timeout=3) as sock:
-                sock.sendall(eq_packet(command))
-                sock.settimeout(2)
-                try: reply=sock.recv(4096)
-                except TimeoutError: reply=b""
-        except OSError as e:
-            raise HTTPException(502,"Player im Standby nicht über das Netzwerk erreichbar. Bitte Fernbedienung verwenden.") from e
-        if b"UNKNOWN" in reply.upper() or b"ERROR" in reply.upper():
-            raise HTTPException(502,"Power-Befehl wird von dieser Firmware nicht unterstützt.")
-        # OFF is documented on older SA50 devices; ON and ACK vary by model.
-        return {"sent":True,"verified":False,"message":"Power-Befehl gesendet. Gerätezustand bitte prüfen; Firmware-Bestätigung nicht verfügbar."}
-    return device_call(run)
-
 class PioneerAddress(BaseModel):
     ip:str
     port:int=Field(default=8102,ge=1,le=65535)
@@ -698,13 +679,25 @@ def import_stations(did:str):
 
 def save_current_preset(d,slot):
     # Official Arylic TCP API: MCU+PRE+nnn stores the current playlist.
-    # Do not rewrite the entire UPnP key table (other services may have hidden data).
+    # Retain native reply for diagnosis; only a fresh readback proves success.
     with socket.create_connection((local_ip(d["ip"]),8899),timeout=3) as sock:
         sock.sendall(eq_packet(f"MCU+PRE+{slot:03d}"))
-        # Allow firmware to process the command; authoritative confirmation is readback.
-        sock.settimeout(1)
-        try: sock.recv(4096)
-        except TimeoutError: pass
+        deadline=time.monotonic()+3
+        data=bytearray()
+        while len(data)<16384:
+            remaining=deadline-time.monotonic()
+            if remaining<=0: break
+            sock.settimeout(remaining)
+            try: chunk=sock.recv(4096)
+            except TimeoutError: break
+            if not chunk: break
+            data.extend(chunk)
+        # Limit the error UI to known reply types, never display arbitrary
+        # device traffic, tokens or other playlist details.
+        match=re.search(rb"AXX\+PRE\+([A-Za-z0-9]{3})",data)
+        if match: return "AXX+PRE+"+match.group(1).decode("ascii")
+        if b"AXX+UNKNOWN" in data: return "AXX+UNKNOWN"
+        return "keine PRE-Antwort"
 
 def start_upnp_stream(d,url):
     # Same path as normal BAC radio playback, known to work on more firmware.
@@ -788,11 +781,12 @@ def assign_preset(did:str,slot:int,body:Favorite):
             cache_presets(did,latest)
             raise HTTPException(409,"Speicherplatz wurde zwischenzeitlich geändert. Bitte erneut auswählen.")
         try:
-            save_current_preset(d,slot)
+            native_reply=save_current_preset(d,slot)
         except Exception as e:
             raise HTTPException(502,"Speicherbefehl nicht bestätigt. Bitte Gerätespeicher neu einlesen.") from e
         # Firmware can take several seconds to commit a preset. Never report
         # success from an ACK or a cached/local favorite alone.
+        last_read=None
         for _ in range(10):
             time.sleep(1)
             try:
@@ -800,10 +794,21 @@ def assign_preset(did:str,slot:int,body:Favorite):
             except (OSError,ValueError,TypeError,ET.ParseError):
                 continue
             cache_presets(did,after)
+            last_read=after
             saved=after.get(slot)
             if saved and saved.get("url")==url:
                 return {"verified":True,"slot":slot,"station":saved}
-        raise HTTPException(502,"Speicherbefehl gesendet, aber neue Stream-Adresse nicht vom Gerät bestätigt. Bitte Gerätespeicher erneut einlesen; eigene Streams sind firmwareabhängig.")
+        if last_read is None:
+            detail="Gerätespeicher konnte nicht zurückgelesen werden."
+        elif last_read.get(slot)==before.get(slot):
+            detail="Speicherplatz unverändert."
+        elif not last_read.get(slot):
+            detail="Speicherplatz ist jetzt leer."
+        else:
+            saved=last_read[slot]
+            detail=f"Neue Belegung: {saved['name']} (Quelle: {saved.get('source') or 'unbekannt'}); Stream-Adresse weicht ab oder fehlt."
+        reply=native_reply if isinstance(native_reply,str) else "keine PRE-Antwort"
+        raise HTTPException(502,f"Speicherbefehl gesendet, aber nicht verifiziert. TCP: {reply}. {detail} Eigene Streams ggf. in der Geräte-Weboberfläche unter Radio speichern.")
     return device_call(run)
 
 @app.post("/api/devices/{did}/volume")

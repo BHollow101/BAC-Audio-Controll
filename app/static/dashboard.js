@@ -52,7 +52,6 @@ function controls(){
   $('infoStatus').classList.toggle('info-online',!!active&&online);
   document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
   $('presetSave').disabled=!enabled;
-  $('playerOn').disabled=!active||busy; $('playerOff').disabled=!active||busy||!online;
   $('openSources').disabled=!active||!online||busy;updateSourceButtons();
   vol.disabled=!enabled;$('eqRefresh').disabled=!active||eqBusy;$('openEq').disabled=!active;for(const band of ['bass','treble'])$(band).disabled=!enabled||!eqReady||eqBusy;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
 }
@@ -181,6 +180,7 @@ function openPresetMenu(s,id){
   $('presetLogo').value=isStreamURL(s.logo)?s.logo:'';
   $('presetToFavorite').hidden=!isStreamURL(s.url);
   $('presetMessage').textContent='';
+  $('presetDeviceWeb').hidden=true;
   $('presetDialog').showModal();controls();
 }
 $('presetFavorite').onchange=()=>{
@@ -204,7 +204,7 @@ $('presetForm').onsubmit=async e=>{
     if(!result.verified)throw Error('Speicherung nicht bestätigt.');
     $('presetDialog').close();await loadLists(target.id,target.stamp);message('Speicher '+target.station.slot+' am Gerät bestätigt.');
   }catch(e){
-    if(target.id===active&&target.stamp===epoch){$('presetMessage').textContent=e.message;message(e.message);await loadLists(target.id,target.stamp);if(e.message.includes('erneut auswählen')){$('presetDialog').close();presetTarget=null;}}
+    if(target.id===active&&target.stamp===epoch){$('presetMessage').textContent=e.message;message(e.message);if(e.message.includes('Speicherbefehl gesendet')&&current()?.ip){$('presetDeviceWeb').href='http://'+current().ip+'/';$('presetDeviceWeb').hidden=false;}await loadLists(target.id,target.stamp);if(e.message.includes('erneut auswählen')){$('presetDialog').close();presetTarget=null;}}
   }finally{busy=false;controls();refresh();}
 };
 function renderDevices(){
@@ -361,18 +361,6 @@ $('stream').onsubmit=async e=>{
   }else $('manualStreamStatus').textContent=$('message').textContent||'Wiedergabe nicht gestartet.';
 };
 $('addFavorite').onclick=()=>openFavorite();
-// A power-on request must be available even when the selected player is offline.
-async function playerPower(power){
-  if(!active||busy)return;
-  const id=active,stamp=epoch;
-  if(power==='off'&&!confirm('Player in Standby schalten? Einige Modelle sind danach nur per Fernbedienung wieder einschaltbar.'))return;
-  busy=true;commandRevision++;controls();
-  try{const r=await api(route(id,'power'),'POST',{action:power});if(id===active&&stamp===epoch)message(r.message);}
-  catch(e){if(id===active&&stamp===epoch)message(e.message);}
-  finally{busy=false;controls();refresh();}
-}
-$('playerOn').onclick=()=>playerPower('on');
-$('playerOff').onclick=()=>playerPower('off');
 let pioneerConfigured=false,pioneerBusy=false;
 function pioneerControls(){
   for(const key of ['pioneerOn','pioneerOff'])$(key).disabled=!pioneerConfigured||pioneerBusy;

@@ -1,4 +1,4 @@
-# BAC Audio Control – 0.5.0 beta.4
+# BAC Audio Control – 0.5.0 beta.5
 
 Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
 
@@ -93,11 +93,11 @@ Favoriten-Kacheln zeigen nur Senderlogo und -name; über **⋮**, langes Drücke
 
 ### Gerätespeicher (10 Presets)
 
-Über **Einlesen** die aktuelle Belegung aus dem Gerät abrufen. Eine freie Kachel oder ⋮ auf einem belegten Platz öffnet die Auswahl eines Favoriten oder die Eingabe einer eigenen HTTP(S)-Stream-Adresse. BAC versucht zunächst den HTTP-Streamstart und nutzt bei fehlender Bestätigung den normalen UPnP-Streamstart. Die Wiedergabe wird über HTTP-/UPnP-Status und Stream-URI geprüft. Erst danach wird der Arylic-TCP-Befehl MCU+PRE+nnn für den ausgewählten Platz gesendet (auch bei belegten Plätzen). BAC wartet bis zu zehn Abfragen auf die aktualisierte Gerätespeicher-Belegung und meldet Erfolg nur bei identischer Stream-Adresse; andere Plätze werden nicht aktiv beschrieben. Unterstützung eigener Streams und Fernbedienungsabruf sind modell-/firmwareabhängig und müssen real getestet werden. Kein lokaler Ersatz für echte Gerätespeicherung. Das vollständige Preset-XML wird nicht zurückgeschrieben. Ein nativer Löschbefehl ist nicht verifiziert; Plätze können neu belegt werden.
+Über **Einlesen** die aktuelle Belegung aus dem Gerät abrufen. Eine freie Kachel oder ⋮ auf einem belegten Platz öffnet die Auswahl eines Favoriten oder die Eingabe einer eigenen HTTP(S)-Stream-Adresse. BAC versucht zunächst den HTTP-Streamstart und nutzt bei fehlender Bestätigung den normalen UPnP-Streamstart. Die Wiedergabe wird über HTTP-/UPnP-Status und Stream-URI geprüft. Erst danach wird der Arylic-TCP-Befehl MCU+PRE+nnn für den ausgewählten Platz gesendet (auch bei belegten Plätzen). BAC wartet bis zu zehn Abfragen auf die aktualisierte Gerätespeicher-Belegung und meldet Erfolg nur bei identischer Stream-Adresse; andere Plätze werden nicht aktiv beschrieben. Unterstützung eigener Streams und Fernbedienungsabruf sind modell-/firmwareabhängig und müssen real getestet werden. Kein lokaler Ersatz für echte Gerätespeicherung. Das vollständige Preset-XML wird nicht zurückgeschrieben. Ein nativer Löschbefehl ist nicht verifiziert; Plätze können neu belegt werden. Seit beta.5 zeigt BAC bei nicht bestätigtem Schreiben den TCP-Preset-Antwortcode und den Zustand des Zielplatzes an. Für Modelle mit Personal Radio in der Hersteller-Weboberfläche führt ein Link direkt dorthin. Ein echter Gerätespeicher-Erfolg bei eigenen Stream-URLs bleibt firmwareabhängig; BAC speichert keine lokale Ersatzbelegung als native Bestätigung.
 
 
-### Power-Steuerung (beta.4)
+### Power-Steuerung (beta.5)
 
-- Audio-Player: separate Einschalt- und Standby-Tasten je ausgewähltem Gerät. Einschalten bleibt auch bei Offline-Status verfügbar. Der TCP-Befehl `MCU+POW+ON` ist ein experimenteller, nicht für alle Modelle dokumentierter Einschaltversuch; `MCU+POW+OFF` ist für ältere SA50-Modelle dokumentiert. BAC meldet keine bestätigte Power-Änderung ohne belastbare Rückmeldung. Wenn die Netzwerkschnittstelle im Standby abgeschaltet wird, bleibt die physische Fernbedienung erforderlich. Standby nur nach Warnung nutzen.
+- Audio-Player: Power-Tasten entfernt, da ein ausgeschalteter Arylic A50+ beim Hardwaretest weder über HTTP/TCP noch per Wake-on-LAN erreichbar wurde. Normale Wiedergabe-, Stopp- und Pausentasten bleiben unverändert.
 - Pioneer AV-Receiver: eigene Seite, getrennt vom Audio-Player. IP und TCP-Port (Standard 8102) einmal lokal in BAC konfigurieren. Die Hauptzone wird mit `PO` / `PF` geschaltet; `?P` fragt den tatsächlichen Power-Zustand ab. Network Standby im Receiver einschalten. Keine Pioneer-Favoriten- oder Lautstärkesteuerung in dieser Version. Die IP wird nur in der lokalen SQLite-Datenbank gespeichert.
-- Beide Power-Funktionen und native Presets wurden mit simulierten Netzwerkantworten getestet. Ein realer Hardwaretest ist erforderlich.
+- Pioneer-Power-Steuerung und native Presets wurden mit simulierten Netzwerkantworten getestet. Ein realer Hardwaretest ist erforderlich.

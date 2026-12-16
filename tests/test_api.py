@@ -281,24 +281,26 @@ class ApiTest(unittest.TestCase):
         with patch("main.soap",return_value={"QueueContext":xml}):
             self.assertEqual(main.read_presets({"ip":"192.168.1.20"})[7]["url"],url)
 
-    def test_power_player_is_device_specific_and_never_claims_verified(self):
+    def test_arylic_power_removed(self):
         did=self.register("192.168.1.20","Kitchen","one")
-        other=self.register("192.168.1.21","Study","two")
-        class Socket:
-            def __enter__(self):return self
-            def __exit__(self,*args):pass
-            def sendall(self,payload):self.payload=payload
-            def settimeout(self,t):pass
-            def recv(self,n):return b""
-        sock=Socket()
-        with patch("main.socket.create_connection",return_value=sock) as connect:
-            r=self.client.post(f"/api/devices/{did}/power",json={"action":"on"})
-            self.assertEqual(r.status_code,200);self.assertFalse(r.json()["verified"])
-            connect.assert_called_once_with(("192.168.1.20",8899),timeout=3)
-            self.assertEqual(sock.payload,main.eq_packet("MCU+POW+ON"))
-        with patch("main.socket.create_connection",side_effect=OSError):
-            self.assertEqual(self.client.post(f"/api/devices/{other}/power",json={"action":"on"}).status_code,502)
-        self.assertEqual(self.client.post(f"/api/devices/{did}/power",json={"action":"toggle"}).status_code,422)
+        with patch("main.socket.create_connection") as connect:
+            self.assertEqual(self.client.post(f"/api/devices/{did}/power",json={"action":"off"}).status_code,404)
+            connect.assert_not_called()
+        html=self.client.get("/").text
+        self.assertNotIn('id="playerOn"',html)
+        self.assertNotIn('id="playerOff"',html)
+        self.assertIn('id="pioneerOn"',html)
+
+    def test_preset_failed_write_reports_native_reply_and_unchanged_slot(self):
+        did=self.register("192.168.1.20","Kitchen","one")
+        old={7:{"slot":7,"name":"Old","url":"https://old.example/live","logo":None,"source":None}}
+        main.cache_presets(did,old)
+        with patch("main.read_presets",return_value=old),patch("main.start_preset_stream"),patch("main.save_current_preset",return_value="AXX+PRE+FF7"),patch("main.time.sleep"):
+            r=self.client.put(f"/api/devices/{did}/preset/7",json={"name":"New","url":"https://radio.example/live"})
+        self.assertEqual(r.status_code,502)
+        self.assertIn("AXX+PRE+FF7",r.json()["detail"])
+        self.assertIn("Speicherplatz unverändert",r.json()["detail"])
+        self.assertEqual(main.cached_presets(did),old)
 
     def test_pioneer_config_and_confirmed_power(self):
         self.assertEqual(self.client.get("/api/pioneer/status").json(),{"configured":False,"power":"unknown"})
@@ -340,6 +342,17 @@ class ApiTest(unittest.TestCase):
             main.save_current_preset({"ip":"192.168.1.20"},10)
         connect.assert_called_once_with(("192.168.1.20",8899),timeout=3)
         self.assertEqual(sock.payload,main.eq_packet("MCU+PRE+010"))
+
+    def test_preset_native_reply_fragmented(self):
+        class Sock:
+            chunks=iter([b"noiseAXX+PRE+",b"FF7",b""])
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def sendall(self,payload):pass
+            def settimeout(self,t):pass
+            def recv(self,n):return next(self.chunks)
+        with patch("main.socket.create_connection",return_value=Sock()):
+            self.assertEqual(main.save_current_preset({"ip":"192.168.1.20"},7),"AXX+PRE+FF7")
 
     def test_dashboard_dialog_placement(self):
         class LayoutParser(HTMLParser):

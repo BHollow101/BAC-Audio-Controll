@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BAC Audio Control</title><link rel="icon" href="/static/bac-logo.webp">
-<link rel="stylesheet" href="/static/style.css?v=0.5.0-beta.4"><script defer src="/static/dashboard.js?v=0.5.0-beta.4"></script>
+<link rel="stylesheet" href="/static/style.css?v=0.5.0-beta.5"><script defer src="/static/dashboard.js?v=0.5.0-beta.5"></script>
 </head>
 <body>
 <div class="shell">
@@ -18,7 +18,6 @@
 <div class="primary-column">
 <section class="panel now">
 <div class="panel-heading"><h2>Aktuelle Wiedergabe</h2><span id="state" class="pill">–</span></div>
-<div class="power-row"><button id="playerOn" class="secondary" type="button">⏻ Einschalten</button><button id="playerOff" class="secondary" type="button">Standby</button></div>
 <div class="media"><div class="art"><img id="nowArt" src="/static/bac-logo.webp" alt="BAC Audio Control" referrerpolicy="no-referrer"></div><div class="track"><p id="mode" class="muted">Audio</p><h3 id="title">Keine Wiedergabe</h3><p id="artist"></p><p id="album" class="muted"></p><div id="playbackWave" class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div></div>
 <div class="transport"><button data-action="Stop" title="Stopp" aria-label="Stopp">■</button><button data-action="Play" class="play" title="Abspielen" aria-label="Abspielen">▶</button><button data-action="Pause" title="Pause" aria-label="Pause">Ⅱ</button></div>
 <div class="volume"><button id="mute" class="secondary">Stumm</button><label for="volume">Lautstärke</label><output id="volumeText">–</output><div class="volume-control"><button type="button" class="secondary step-volume" id="volumeDown" data-volume-step="-5" aria-label="Lautstärke um 5 Prozentpunkte verringern" title="−5 Prozentpunkte" disabled>−</button><input id="volume" type="range" min="0" max="100" value="0" disabled><button type="button" class="secondary step-volume" id="volumeUp" data-volume-step="5" aria-label="Lautstärke um 5 Prozentpunkte erhöhen" title="+5 Prozentpunkte" disabled>+</button></div></div>
@@ -42,7 +41,7 @@
 <details id="pioneerSettings"><summary>Verbindung konfigurieren</summary><form id="pioneerForm"><div class="form-grid"><div><label for="pioneerIp">IPv4-Adresse</label><input id="pioneerIp" placeholder="192.168.1.20" required></div><div><label for="pioneerPort">TCP-Port</label><input id="pioneerPort" type="number" value="8102" min="1" max="65535" required></div></div><button class="secondary" type="submit">Speichern</button></form></details>
 <p class="muted preset-note">Network Standby muss am Receiver aktiviert sein, damit Einschalten über LAN möglich ist.</p></div>
 </section>
-</main><footer><span>BAC Audio Control</span><span>0.5.0 beta.4 · Lokales Heimnetz</span></footer>
+</main><footer><span>BAC Audio Control</span><span>0.5.0 beta.5 · Lokales Heimnetz</span></footer>
 </div>
 <dialog id="sourcesDialog" class="source-dialog" aria-labelledby="sourcesHeading"><form method="dialog" class="dialog-heading"><h2 id="sourcesHeading">Wiedergabequellen</h2><button aria-label="Schließen" class="secondary">✕</button></form>
 <p class="muted" id="sourcePlayer"></p><p id="sourceStatus" role="status" aria-live="polite"></p>
@@ -71,6 +70,7 @@
 <label for="presetLogo">Logo-Adresse (optional)</label><input id="presetLogo" type="url" maxlength="2048">
 <p class="muted preset-note">Beim Speichern wird der Stream gestartet und die Belegung vom Gerät zurückgelesen. Eigene Streams sind firmwareabhängig.</p>
 <button type="submit" class="primary" id="presetSave">Im Gerät speichern</button>
+<a id="presetDeviceWeb" class="muted" href="#" target="_blank" rel="noopener noreferrer" hidden>Geräte-Weboberfläche öffnen</a>
 <button type="button" class="secondary" id="presetToFavorite" hidden>Als Favorit übernehmen</button>
 <p id="presetMessage" role="status" aria-live="polite"></p></form></dialog>
 <dialog id="favoriteMenu" class="favorite-menu" aria-labelledby="favoriteMenuName"><form method="dialog" class="dialog-heading"><h2 id="favoriteMenuName">Favoritenoptionen</h2><button class="secondary" aria-label="Schließen">✕</button></form>
