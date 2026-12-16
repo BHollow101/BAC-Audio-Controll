@@ -1,4 +1,4 @@
-# BAC Audio Control – 0.4.0 beta.1
+# BAC Audio Control – 0.4.0 beta.2
 
 Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
 
@@ -35,7 +35,7 @@ Das Host-Netzwerk verwendet die konfigurierte Bind-Adresse und den gleichen `dat
 
 ## Bedienung
 
-- Player auswählen: Status, Lautstärke, Stumm, Wiedergabe und Gerätespeicher werden auf das ausgewählte Gerät bezogen. Beim Wechsel wird die Wiedergabe des bisherigen Geräts nicht geändert.
+- Player auswählen: Status, Lautstärke (Regler und −/+ in 5-Prozentpunkte-Schritten), Stumm, Wiedergabe und Gerätespeicher werden auf das ausgewählte Gerät bezogen. Beim Wechsel wird die Wiedergabe des bisherigen Geräts nicht geändert.
 - **Geräte**: suchen, hinzufügen, umbenennen oder entfernen. Die zuletzt benutzte Auswahl wird im jeweiligen Browser gespeichert.
 - **Gerätespeicher**: Import liest die vorhandenen Presets und aktualisiert nur die lokale Kopie. Kein Schreiben auf den Player.
 - **Meine Favoriten**: eigene HTTP(S)-Stream-Adressen und optionales Logo speichern, bearbeiten und löschen; getrennt je Player. Logo-URLs werden vom Browser direkt geladen.

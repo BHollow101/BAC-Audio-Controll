@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, asynccontextmanager
 from pathlib import Path
 from threading import RLock, Lock
+from typing import Literal
 from xml.sax.saxutils import escape
 
 from fastapi import FastAPI, HTTPException, Request
@@ -20,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.4.0-beta.1"
+VERSION = "0.4.0-beta.2"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -212,6 +213,8 @@ class Name(BaseModel):
     name:str=Field(min_length=1,max_length=80)
 class Volume(BaseModel):
     value:int=Field(ge=0,le=100)
+class VolumeStep(BaseModel):
+    delta:Literal[-5,5]
 class Mute(BaseModel):
     value:bool
 class Stream(BaseModel):
@@ -309,6 +312,16 @@ def import_stations(did:str):
 def volume(did:str,body:Volume):
     d=get_device(did)
     return device_call(lambda:soap(d,"RC","SetVolume",InstanceID=0,Channel="Master",DesiredVolume=body.value))
+@app.post("/api/devices/{did}/volume-step")
+def volume_step(did:str,body:VolumeStep):
+    d=get_device(did)
+    def run():
+        current=status_data(d["ip"])["volume"]
+        target=max(0,min(100,current+body.delta))
+        if target!=current:
+            soap(d,"RC","SetVolume",InstanceID=0,Channel="Master",DesiredVolume=target)
+        return {"volume":target}
+    return device_call(run)
 @app.post("/api/devices/{did}/mute")
 def mute(did:str,body:Mute):
     d=get_device(did)

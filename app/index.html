@@ -17,7 +17,7 @@
 <div class="panel-heading"><h2>Aktuelle Wiedergabe</h2><span id="state" class="pill">–</span></div>
 <div class="media"><div class="art"><img src="/static/bac-logo.webp" alt=""></div><div class="track"><p id="mode" class="muted">Audio</p><h3 id="title">Keine Wiedergabe</h3><p id="artist"></p><p id="album" class="muted"></p><div class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div></div>
 <div class="transport"><button data-action="Stop" title="Stopp" aria-label="Stopp">■</button><button data-action="Play" class="play" title="Abspielen" aria-label="Abspielen">▶</button><button data-action="Pause" title="Pause" aria-label="Pause">Ⅱ</button></div>
-<div class="volume"><button id="mute" class="secondary">Stumm</button><label for="volume">Lautstärke</label><output id="volumeText">–</output><input id="volume" type="range" min="0" max="100" value="0" disabled></div>
+<div class="volume"><button id="mute" class="secondary">Stumm</button><label for="volume">Lautstärke</label><output id="volumeText">–</output><div class="volume-control"><button type="button" class="secondary step-volume" id="volumeDown" data-volume-step="-5" aria-label="Lautstärke um 5 Prozentpunkte verringern" title="−5 Prozentpunkte" disabled>−</button><input id="volume" type="range" min="0" max="100" value="0" disabled><button type="button" class="secondary step-volume" id="volumeUp" data-volume-step="5" aria-label="Lautstärke um 5 Prozentpunkte erhöhen" title="+5 Prozentpunkte" disabled>+</button></div></div>
 </section>
 <section class="panel quick"><div class="panel-heading"><h2>Stream abspielen</h2><span class="muted">HTTP / HTTPS</span></div>
 <form id="stream"><label for="url">Stream-Adresse</label><input id="url" type="url" required placeholder="https://…"><button class="primary" type="submit">▶ Stream starten</button></form>
@@ -27,7 +27,7 @@
 <section class="panel library"><div class="panel-heading"><h2>Meine Favoriten</h2><button id="addFavorite" class="primary">＋ Favorit</button></div><div id="favorites" class="station-grid"><p class="muted">Keine Favoriten.</p></div></section>
 <section class="panel library"><div class="panel-heading"><h2>Gerätespeicher</h2><button id="import" class="secondary">↻ Importieren</button></div><div id="stations" class="station-grid"><p class="muted">Wähle einen Player.</p></div></section>
 <p id="message" role="status" aria-live="polite"></p>
-</main><footer><span>BAC Audio Control</span><span>0.4.0 beta · Lokales Heimnetz</span></footer>
+</main><footer><span>BAC Audio Control</span><span>0.4.0 beta.2 · Lokales Heimnetz</span></footer>
 </div>
 <dialog id="devicesDialog"><form method="dialog" class="dialog-heading"><h2>Geräte verwalten</h2><button aria-label="Schließen" class="secondary">✕</button></form>
 <div id="savedDevices" class="device-list"></div><hr>

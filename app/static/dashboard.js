@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null;
+let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null,commandRevision=0;
 const vol=$('volume');
 function message(t,id='message'){ $(id).textContent=t; }
 async function api(path,method='GET',body){
@@ -16,7 +16,7 @@ function current(){return devices.find(d=>d.id===active);}
 function controls(){
   const enabled=!!active&&online&&!busy;
   document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
-  vol.disabled=!enabled;$('addFavorite').disabled=!active||busy;
+  vol.disabled=!enabled;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
 }
 function resetStatus(){
   online=false;muted=false;drag=false;$('connection').classList.remove('online');
@@ -25,17 +25,17 @@ function resetStatus(){
   $('mode').textContent='Audio';$('state').textContent='–';$('volumeText').textContent='–';vol.value=0;$('mute').textContent='Stumm';controls();
 }
 async function refresh(){
-  if(!active||busy||polling)return;const id=active,stamp=epoch;polling=true;
+  if(!active||busy||polling)return;const id=active,stamp=epoch,revision=commandRevision;polling=true;
   try{
     const s=await api(route(id,'status'));
-    if(id!==active||stamp!==epoch)return;
+    if(id!==active||stamp!==epoch||revision!==commandRevision)return;
     online=true;muted=s.mute;$('connection').classList.add('online');$('connection').lastChild.textContent=' Online';
     $('title').textContent=s.title||'Keine Wiedergabe';$('artist').textContent=s.artist.toLowerCase()==='unknown'?'':s.artist;
     $('album').textContent=s.album;$('mode').textContent=s.mode?'Quelle '+s.mode:'Audio';
     $('state').textContent=({play:'Wiedergabe',stop:'Gestoppt',pause:'Pausiert'})[s.status]||s.status||'–';
     $('mute').textContent=muted?'Ton an':'Stumm';if(!drag){vol.value=s.volume;$('volumeText').textContent=s.volume+' %';}
-  }catch(e){if(id===active&&stamp===epoch){resetStatus();$('connection').lastChild.textContent=' Offline';}}
-  finally{polling=false;controls();if(id!==active||stamp!==epoch)refresh();}
+  }catch(e){if(id===active&&stamp===epoch&&revision===commandRevision){resetStatus();$('connection').lastChild.textContent=' Offline';}}
+  finally{polling=false;controls();if(id!==active||stamp!==epoch||revision!==commandRevision)refresh();}
 }
 function node(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
 function btn(text,fn,cls='secondary'){const b=node('button',text,cls);b.type='button';b.onclick=fn;return b;}
@@ -61,7 +61,7 @@ async function selectDevice(id){
 }
 async function action(path,body,id=active){
   if(!id||busy||id!==active)return;
-  busy=true;controls();try{await api(route(id,path),'POST',body);if(id===active)message('Befehl gesendet');}
+  const stamp=epoch;commandRevision++;busy=true;controls();try{const result=await api(route(id,path),'POST',body);if(id===active&&stamp===epoch){if(path==='volume-step'){vol.value=result.volume;$('volumeText').textContent=result.volume+' %';}message('Befehl gesendet');}}
   catch(e){if(id===active)message(e.message);}
   finally{busy=false;controls();refresh();}
 }
@@ -125,7 +125,8 @@ $('device').onchange=()=>selectDevice($('device').value);
 ['manage','manage2','startSetup'].forEach(id=>$(id).onclick=openDevices);
 document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>action('transport/'+b.dataset.action,{}));
 $('mute').onclick=()=>action('mute',{value:!muted});
-vol.oninput=()=>{drag=true;$('volumeText').textContent=vol.value+' %';};
+document.querySelectorAll('[data-volume-step]').forEach(b=>b.onclick=()=>action('volume-step',{delta:Number(b.dataset.volumeStep)}));
+vol.oninput=()=>{drag=true;$('volumeText').textContent=vol.value+' %';controls();};
 vol.onchange=()=>{drag=false;action('volume',{value:Number(vol.value)});};
 $('import').onclick=async()=>{const id=active;await action('import',{},id);if(id===active)loadLists(id,epoch);};
 $('stream').onsubmit=e=>{e.preventDefault();action('stream',{url:$('url').value});};

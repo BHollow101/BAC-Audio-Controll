@@ -43,6 +43,22 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/devices/{a}/favorites").json()[0]["name"],"Neu")
         self.assertEqual(self.client.request("DELETE",f"/api/devices/{a}/favorites/{f}",json={}).status_code,200)
 
+    def test_volume_steps_clamp_and_target(self):
+        a=self.register("192.168.1.20","Kitchen","one")
+        b=self.register("192.168.1.21","Study","two")
+        for player,current,delta,target,ip in [(a,24,5,29,"192.168.1.20"),(b,24,-5,19,"192.168.1.21"),(a,98,5,100,"192.168.1.20"),(b,2,-5,0,"192.168.1.21"),(a,100,5,100,"192.168.1.20")]:
+            with patch("main.status_data",return_value={"volume":current}) as status, patch("main.soap",return_value={}) as soap:
+                r=self.client.post(f"/api/devices/{player}/volume-step",json={"delta":delta})
+                self.assertEqual(r.status_code,200,r.text)
+                self.assertEqual(r.json()["volume"],target)
+                status.assert_called_once_with(ip)
+                if target!=current:
+                    self.assertEqual(soap.call_args.args[0]["ip"],ip)
+                    self.assertEqual(soap.call_args.kwargs["DesiredVolume"],target)
+                else:
+                    soap.assert_not_called()
+        self.assertEqual(self.client.post(f"/api/devices/{a}/volume-step",json={"delta":10}).status_code,422)
+
     def test_discovery_duplicates_and_security(self):
         with patch("main.discover_ips",return_value={"192.168.1.20":49152}),patch("main.probe",return_value={"ip":"192.168.1.20","port":49152,"name":"Kitchen","model":"Mock","identity":"one"}):
             self.assertEqual(len(self.client.post("/api/discover",json={}).json()),1)
