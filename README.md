@@ -60,6 +60,12 @@ Tests simulieren Player; sie ersetzen keine LAN-, Docker- oder Firmware-Tests. D
 
 Container mit der passenden Compose-Datei stoppen. Den Ordner `data` und `.env` sichern. Eine alte SQLite-Tabelle `stations` wird bei der Migration nicht gelöscht; alte Versionen können neue Favoriten nicht lesen. Bei Rollback vollständiges Backup von vor dem Upgrade wiederherstellen.
 
-## Portainer Git-Stack
+## Portainer Git-Stack (empfohlen)
 
-Für einen Git-basierten Stack `compose.yaml` aus dem Branch `main` verwenden. `BAC_DATA_DIR` als absoluten Host-Pfad außerhalb des Git-Checkouts setzen, damit Daten bei Redeployments erhalten bleiben. `BAC_CONTAINER_NAME` kann für einen getrennten Teststack geändert werden; dann auch einen freien `PORT` und einen separaten Datenordner verwenden. Bei Übernahme einer bestehenden Datenbank vorher ein Backup anlegen und die alte Instanz stoppen, bevor die neue dieselbe Datenbank öffnet. Vorhandene `ARYLIC_IP` für die Migration und `UPNP_PORT` aus der alten Konfiguration übernehmen. Nicht öffentlich freigeben.
+- Repository: `https://github.com/BHollow101/BAC-Audio-Controll`, Branch `main`, Compose-Pfad `compose.portainer.yaml`.
+- GitHub Actions baut und testet das Image automatisch bei Änderungen an der Anwendung; veröffentlicht werden `ghcr.io/bhollow101/bac-audio-controll:beta` und `:sha-<12 Zeichen des Commit-SHA>` für gezielte Deployments und Rollbacks.
+- GHCR-Paket nach dem ersten erfolgreichen Publish prüfen: öffentliche Container-Images können anonym geladen werden. Solange es privat ist, benötigt Portainer einen berechtigten Registry-Zugang. Niemals Tokens in Compose oder Git speichern.
+- `BAC_DATA_DIR` als absoluten Host-Pfad außerhalb des Git-Checkouts setzen. `BAC_CONTAINER_NAME` für den Containernamen und `BAC_IMAGE_TAG` für die Version nutzen (Standard: `beta`). Vorhandene `ARYLIC_IP` und `UPNP_PORT` für die Datenmigration übernehmen. Weitere Werte siehe `.env.example`.
+- Vor Übernahme einer bestehenden Datenbank ein Backup anlegen und die alte Instanz stoppen. Für einen parallelen Test einen eigenen Containernamen, Datenpfad und freien Port nutzen.
+- In Portainer beim Update das Image neu beziehen und redeployen; bei Rollback ein zuvor erfolgreich getestetes Image per SHA-Tag auswählen und gegebenenfalls das passende Datenbank-Backup wiederherstellen.
+- Keine öffentliche Freigabe der nicht authentifizierten App. Bei SSDP-Problemen bleibt die manuelle IP-Eingabe verfügbar.
