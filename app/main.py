@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.6"
+VERSION = "0.5.0-beta.7"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -558,25 +558,61 @@ def set_pioneer_config(body:PioneerAddress):
         c.execute("INSERT INTO settings(key,value) VALUES('pioneer_receiver',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(json.dumps(config),))
     return config
 
+class PioneerSession:
+    """One paced TCP session per operation, reconnecting after a socket failure."""
+    def __init__(self,d):
+        self.d=d
+        self.sock=None
+        self.last_command=0.0
+        self.buffer=b""
+
+    def close(self):
+        if self.sock is not None:
+            self.sock.close()
+            self.sock=None
+        self.buffer=b""
+
+    def query(self,command,pattern,timeout):
+        try:
+            if self.sock is None:
+                self.sock=socket.create_connection((local_ip(self.d["ip"]),self.d["port"]),timeout=3)
+                # The older receiver needs a little time to accept commands after connect.
+                time.sleep(0.15)
+            gap=0.20-(time.monotonic()-self.last_command)
+            if gap>0: time.sleep(gap)
+            self.sock.settimeout(timeout)
+            self.sock.sendall((command+"\r\n").encode("ascii"))
+            self.last_command=time.monotonic()
+            deadline=self.last_command+timeout
+            while time.monotonic()<deadline and len(self.buffer)<16384:
+                # Read complete CR/LF-delimited records, ignore async updates
+                # unrelated to this request. An isolated error may be stale.
+                while True:
+                    end=re.search(rb"[\r\n]",self.buffer)
+                    if not end: break
+                    line=self.buffer[:end.start()].strip()
+                    self.buffer=self.buffer[end.end():]
+                    match=re.fullmatch(pattern,line)
+                    if match:
+                        return match.group(1).decode("ascii")
+                self.sock.settimeout(max(0.01,deadline-time.monotonic()))
+                try: chunk=self.sock.recv(4096)
+                except TimeoutError: return None
+                if not chunk:
+                    self.close()
+                    return None
+                self.buffer+=chunk
+            return None
+        except OSError:
+            self.close()
+            raise
+
 def pioneer_value(d,command,pattern,timeout=3):
-    # Old VSX receivers use line-based ASCII on TCP 8102. Ignore unsolicited
-    # status lines that do not match the requested property.
-    with socket.create_connection((local_ip(d["ip"]),d["port"]),timeout=timeout) as sock:
-        sock.sendall((command+"\r\n").encode("ascii"))
-        deadline=time.monotonic()+timeout
-        data=b""
-        while len(data)<8192:
-            remaining=deadline-time.monotonic()
-            if remaining<=0: break
-            sock.settimeout(remaining)
-            try: chunk=sock.recv(1024)
-            except TimeoutError: break
-            if not chunk: break
-            data+=chunk
-            match=re.search(rb"(?:^|[\r\n])"+pattern+rb"(?=[\r\n])",data)
-            if match: return match.group(1).decode("ascii")
-            if re.search(rb"(?:^|[\r\n])E[0-9]{2}(?=[\r\n])",data): break
-        return None
+    session=d.get("_pioneer_session")
+    if session is not None: return session.query(command,pattern,timeout)
+    session=PioneerSession(d)
+    try: return session.query(command,pattern,timeout)
+    finally: session.close()
 
 def pioneer_exchange(d,command):
     raw=pioneer_value(d,command,rb"PWR([012])")
@@ -599,16 +635,30 @@ PIONEER_FIELDS={
 }
 PIONEER_LOCK=RLock()
 
-def pioneer_call(fn):
+def pioneer_call(d,fn):
     try:
-        with PIONEER_LOCK: return fn()
+        with PIONEER_LOCK:
+            session=PioneerSession(d)
+            d["_pioneer_session"]=session
+            try: return fn()
+            finally:
+                session.close()
+                d.pop("_pioneer_session",None)
     except OSError as e:
         raise HTTPException(502,"Pioneer nicht erreichbar.") from e
 
 def pioneer_read(d,field,command=None):
     query,pattern=PIONEER_FIELDS[field]
-    try: raw=pioneer_value(d,command or query,pattern,timeout=1.2)
+    try: raw=pioneer_value(d,command or query,pattern,timeout=2)
     except OSError: return None
+    if raw is None and command is None and field in ("volume","muted","input","mode"):
+        # Recover core properties if the receiver closed or stopped answering
+        # on the initial session. Do not retry setting commands here.
+        session=d.get("_pioneer_session")
+        if session is not None:
+            session.close()
+            try: raw=pioneer_value(d,query,pattern,timeout=2)
+            except OSError: pass
     if raw is None: return None
     if field=="volume": return int(raw) if int(raw)<=185 else None
     if field=="muted": return raw=="0"
@@ -619,6 +669,12 @@ def pioneer_read(d,field,command=None):
 def pioneer_details(d):
     try: state=pioneer_exchange(d,"?P")
     except OSError: state=None
+    if state is None:
+        # A first query immediately after a TCP connection may be lost.
+        session=d.get("_pioneer_session")
+        if session is not None: session.close()
+        try: state=pioneer_exchange(d,"?P")
+        except OSError: state=None
     result={"configured":True,"power":state or "unknown"}
     if state=="on":
         for field in PIONEER_FIELDS:
@@ -659,32 +715,36 @@ def pioneer_control(body:PioneerControl):
         if actual is None or actual!=value:
             raise HTTPException(502,"Pioneer bestätigt die Einstellung nicht. Sie ist möglicherweise mit dieser Quelle oder diesem Klangmodus nicht verfügbar.")
         return {"verified":True,field:actual}
-    return pioneer_call(run)
+    return pioneer_call(d,run)
 
 @app.get("/api/pioneer/status")
 def pioneer_status():
     d=pioneer_config()
     if not d: return {"configured":False,"power":"unknown"}
-    return pioneer_call(lambda:pioneer_details(d))
+    return pioneer_call(d,lambda:pioneer_details(d))
 
 @app.post("/api/pioneer/power")
 def pioneer_power(body:PowerSelection):
     d=pioneer_config()
     if not d: raise HTTPException(400,"Pioneer zuerst konfigurieren.")
     def run():
-        # Discrete commands are safe to retry; never send a blind toggle.
+        # Retry explicit ON if the network module is waking up. Never use
+        # a blind toggle; an unknown state is not confirmation of standby.
         target=body.action
-        try:
-            state=pioneer_exchange(d,"PO" if target=="on" else "PF")
-            if state==target: return {"verified":True,"power":state}
-            for _ in range(3):
+        for attempt in range(3 if target=="on" else 1):
+            if attempt:
+                d["_pioneer_session"].close()
+            try:
+                state=pioneer_exchange(d,"PO" if target=="on" else "PF")
+                if state==target: return {"verified":True,"power":state}
+            except OSError: pass
+            for _ in range(2 if target=="on" else 3):
                 time.sleep(1)
                 try: state=pioneer_exchange(d,"?P")
                 except OSError: continue
                 if state==target: return {"verified":True,"power":state}
-        except OSError: pass
         raise HTTPException(502,"Pioneer bestätigt den Power-Zustand nicht. Network Standby und Netzwerkverbindung prüfen.")
-    return pioneer_call(run)
+    return pioneer_call(d,run)
 
 @app.get("/api/devices/{did}/status")
 def status(did:str):

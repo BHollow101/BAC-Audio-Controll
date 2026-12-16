@@ -28,10 +28,10 @@ test('Power reflects confirmed state and sends its opposite',async()=>{
   await get('pioneerPower').onclick();
   assert.equal(get('pioneerPower').textContent,'⏻ OFF');
 });
-test('Unknown power only requests status; tone and volume use confirmed values',async()=>{
+test('Unknown power sends explicit ON; tone and volume use confirmed values',async()=>{
   const {ctx,get,calls,setState}=setup({power:'unknown'});
   await ctx.refreshPioneer();await get('pioneerPower').onclick();
-  assert.equal(calls.filter(x=>x[0]==='pioneer/power').length,0);
+  assert.equal(calls.find(x=>x[0]==='pioneer/power')[2].action,'on');
   setState({power:'on',volume:90,muted:false,tone:false,bass:0,treble:0,input:'25',mode:'0006'});
   await ctx.refreshPioneer();
   assert.equal(get('pioneerTone').disabled,false);

@@ -361,6 +361,7 @@ class ApiTest(unittest.TestCase):
             def __init__(self):self.parts=iter([b"PWR0\r\nVO",b"L085\r\n"])
             def __enter__(self):return self
             def __exit__(self,*args):pass
+            def close(self):pass
             def sendall(self,payload):self.payload=payload
             def settimeout(self,t):pass
             def recv(self,n):return next(self.parts,b"")
@@ -369,11 +370,42 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(main.pioneer_read({"ip":"192.168.1.30","port":8102},"volume"),85)
             self.assertEqual(sock.payload,b"?V\r\n")
 
+    def test_pioneer_status_reuses_one_connection_and_ignores_noise(self):
+        self.client.put("/api/pioneer/config",json={"ip":"192.168.1.30"})
+        class Sock:
+            def __init__(self):self.sent=[];self.parts=[];self.closed=False
+            def close(self):self.closed=True
+            def settimeout(self,t):pass
+            def sendall(self,payload):
+                self.sent.append(payload)
+                replies={b"?P":b"PWR0",b"?V":b"VOL085",b"?M":b"MUT1",
+                         b"?F":b"FN25",b"?S":b"SR0006",b"?TO":b"TO1",b"?BA":b"BA06",b"?TR":b"TR06"}
+                raw=replies[payload.strip()]
+                self.parts=[b"E02\r\n"+raw[:2],raw[2:]+b"\r\n"]
+            def recv(self,n):return self.parts.pop(0) if self.parts else b""
+        sock=Sock()
+        with patch("main.socket.create_connection",return_value=sock) as connect,patch("main.time.sleep"):
+            r=self.client.get("/api/pioneer/status")
+        self.assertEqual(r.json()["volume"],85)
+        self.assertEqual(r.json()["input"],"25")
+        self.assertEqual(r.json()["bass"],0)
+        self.assertEqual(len(sock.sent),8)
+        connect.assert_called_once()
+        self.assertTrue(sock.closed)
+
+    def test_pioneer_retries_explicit_power_on_after_unanswered_standby(self):
+        self.client.put("/api/pioneer/config",json={"ip":"192.168.1.30"})
+        with patch("main.pioneer_exchange",side_effect=[OSError(),None,None,"on"]) as exchange,patch("main.time.sleep"):
+            r=self.client.post("/api/pioneer/power",json={"action":"on"})
+        self.assertEqual(r.json(),{"verified":True,"power":"on"})
+        self.assertEqual([x.args[1] for x in exchange.call_args_list],["PO","?P","?P","PO"])
+
     def test_pioneer_wire_command_and_fragmented_confirmation(self):
         class Socket:
             parts=iter([b"R\r\nP",b"WR0\r\n"])
             def __enter__(self):return self
             def __exit__(self,*args):pass
+            def close(self):pass
             def sendall(self,payload):self.payload=payload
             def settimeout(self,t):pass
             def recv(self,n):return next(self.parts,b"")
