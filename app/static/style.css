@@ -39,3 +39,19 @@
 .meter.playing span:nth-child(7){animation-delay:-.14s;animation-duration:1.09s}
 @keyframes radio-wave{0%{transform:scaleY(.18)}45%{transform:scaleY(.95)}100%{transform:scaleY(.38)}}
 @media(prefers-reduced-motion:reduce){.meter.playing span{animation:none;transform:scaleY(.45);will-change:auto}.meter.playing span:nth-child(3n){transform:scaleY(.85)}}
+
+/* Only playback, favorites and presets remain on the dashboard. */
+.columns{grid-template-columns:minmax(0,1.42fr) minmax(0,1fr)}
+.secondary-column .station-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.device-info{background:#0b1722;border:1px solid var(--line);border-radius:12px;padding:14px;margin:18px 0}
+.device-info dl{margin:8px 0 0}.device-info dl div:last-child{border-bottom:0}
+.device-info .info-online{color:var(--green);border-color:#57dfad55}
+.manual-stream{margin:16px 0 18px;background:#0b1722;border:1px solid var(--line);border-radius:12px;padding:13px 15px}
+.manual-stream summary{cursor:pointer;font-weight:600;min-height:28px;display:list-item;padding:4px 0;color:var(--text)}
+.manual-stream summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#radioDialog .manual-stream-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;margin:10px 0 0}
+.manual-stream-form label{display:block;margin-bottom:5px}
+#manualStreamStatus:empty{display:none}
+#manualStreamStatus{margin:8px 0 0;font-size:13px}
+@media(max-width:760px){.columns{grid-template-columns:1fr}.secondary-column .station-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#radioDialog .manual-stream-form{grid-template-columns:1fr}}
+@media(max-width:340px){.secondary-column .station-grid{grid-template-columns:1fr}}

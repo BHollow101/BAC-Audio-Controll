@@ -1,4 +1,4 @@
-# BAC Audio Control – 0.4.0 beta.5
+# BAC Audio Control – 0.4.0 beta.6
 
 Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
 
@@ -44,7 +44,7 @@ Das Host-Netzwerk verwendet die konfigurierte Bind-Adresse und den gleichen `dat
 
 ## Bass und Höhen, Internetradio-Verzeichnis
 
-Equalizer und Internetradio werden über die beiden Schaltflächen unter der Wiedergabesteuerung als Dialog geöffnet. Favoriten stehen direkt unter dem Player; die Hauptansicht bleibt übersichtlich. Die Radiobibliothek schließt sich nach einem bestätigten Startbefehl.
+Equalizer und Internetradio werden über die beiden Schaltflächen unter der Wiedergabesteuerung als Dialog geöffnet. Auf dem Desktop stehen Favoriten direkt neben dem Player, auf Mobilgeräten direkt darunter. Die eigene Stream-Adresse befindet sich im Internetradio-Fenster unter einer aufklappbaren Eingabe; Geräteinformationen einschließlich UPnP-Port und Verbindungsstatus stehen im Geräte-Dialog. Die Radiobibliothek schließt sich nach einem bestätigten Startbefehl.
 
 - **Klang & Equalizer**: über „Klang prüfen“ die Unterstützung des ausgewählten Players abfragen. Die beiden Regler nutzen den dokumentierten Arylic-TCP-Befehl für Bass und Treble (Port 8899, ±10 dB in 2-dB-Schritten). Einstellungen werden nur nach bestätigter Geräteantwort angezeigt. Kein generischer Mehrband-EQ; Unterstützung hängt von Modell, Firmware und Netzfreigabe ab. Keine externe Freigabe des TCP-Ports.
 - **Internetradio-Bibliothek**: Radio Browser bietet eine externe, öffentliche Sendersuche nach Name, Land und Genre. Auf einen Treffer tippen, um dessen Stream am aktiven Player abzuspielen, oder als lokalen Favoriten speichern. Eine stabile Internetverbindung ist erforderlich. Verzeichniseinträge und Senderlogos werden von externen Anbietern gepflegt, die Verfügbarkeit einzelner Streams kann variieren.

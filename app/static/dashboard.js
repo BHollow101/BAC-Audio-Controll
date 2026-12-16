@@ -46,6 +46,8 @@ function route(id,path){return 'devices/'+encodeURIComponent(id)+'/'+path;}
 function current(){return devices.find(d=>d.id===active);}
 function controls(){
   const enabled=!!active&&online&&!busy;
+  $('infoStatus').textContent=active?(online?'Online':'Nicht verbunden'):'Kein Player';
+  $('infoStatus').classList.toggle('info-online',!!active&&online);
   document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
   vol.disabled=!enabled;$('eqRefresh').disabled=!active||eqBusy;$('openEq').disabled=!active;for(const band of ['bass','treble'])$(band).disabled=!enabled||!eqReady||eqBusy;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
 }
@@ -84,7 +86,7 @@ async function selectDevice(id){
   if(id&&!devices.some(d=>d.id===id))return;
   active=id;epoch++;$('device').value=id;try{localStorage.setItem('bac.device',id);}catch{}
   const d=current();$('subtitle').textContent=d?'Steuerung · '+d.name:'Wähle einen Player aus.';
-  $('infoName').textContent=d?.name||'–';$('infoModel').textContent=d?.model||'–';$('infoIp').textContent=d?.ip||'–';
+  $('infoName').textContent=d?.name||'–';$('infoModel').textContent=d?.model||'–';$('infoIp').textContent=d?.ip||'–';$('infoPort').textContent=d?.port||'–';
   resetStatus();resetEq();$('stations').replaceChildren(node('p','Keine Sender importiert.','muted'));
   $('favorites').replaceChildren(node('p','Keine Favoriten.','muted'));
   if(id){refresh();await loadLists(id,epoch);}
@@ -171,7 +173,7 @@ async function setTone(band,value){
 }
 $('eqRefresh').onclick=loadEq;
 $('openEq').onclick=()=>{if(!active)return;$('eqDialog').showModal();loadEq();};
-$('openRadio').onclick=()=>{if(!$('radioDialog').open)$('radioDialog').showModal();};
+$('openRadio').onclick=()=>{if(!$('radioDialog').open){$('manualStreamStatus').textContent='';$('radioDialog').showModal();}};
 for(const band of ['bass','treble']){
   $(band).oninput=()=>setToneDisplay(band,Number($(band).value));
   $(band).onchange=()=>setTone(band,Number($(band).value));
@@ -212,13 +214,21 @@ $('radioSearch').onsubmit=e=>{e.preventDefault();searchRadio();};
 $('radioMore').onclick=()=>searchRadio(true);
 
 $('device').onchange=()=>selectDevice($('device').value);
-['manage','manage2','startSetup'].forEach(id=>$(id).onclick=openDevices);
+['manage','startSetup'].forEach(id=>$(id).onclick=openDevices);
 document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>action('transport/'+b.dataset.action,{}));
 $('mute').onclick=()=>action('mute',{value:!muted});
 document.querySelectorAll('[data-volume-step]').forEach(b=>b.onclick=()=>action('volume-step',{delta:Number(b.dataset.volumeStep)}));
 vol.oninput=()=>{drag=true;$('volumeText').textContent=vol.value+' %';controls();};
 vol.onchange=()=>{drag=false;action('volume',{value:Number(vol.value)});};
 $('import').onclick=async()=>{const id=active;await action('import',{},id);if(id===active)loadLists(id,epoch);};
-$('stream').onsubmit=e=>{e.preventDefault();action('stream',{url:$('url').value});};
+$('stream').onsubmit=async e=>{
+  e.preventDefault();
+  if(!active||!online||busy){$('manualStreamStatus').textContent='Bitte einen erreichbaren Player auswählen.';return;}
+  $('manualStreamStatus').textContent='Stream wird gestartet …';
+  if(await action('stream',{url:$('url').value})){
+    $('manualStreamStatus').textContent='';
+    if($('radioDialog').open)$('radioDialog').close();
+  }else $('manualStreamStatus').textContent=$('message').textContent||'Wiedergabe nicht gestartet.';
+};
 $('addFavorite').onclick=()=>openFavorite();
 controls();loadDevices().catch(e=>message(e.message));setInterval(refresh,2600);

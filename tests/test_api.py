@@ -189,7 +189,12 @@ class ApiTest(unittest.TestCase):
         for element,dialog in (("openEq","eqDialog"),("openRadio","radioDialog")):
             self.assertEqual(layout.ids[element][0][1].get("aria-controls"),dialog)
             self.assertFalse(inside(element,dialog))
-        self.assertIn("primary-column",[attrs.get("class") for _,attrs in layout.ids["favorites"][0][2]])
+        self.assertIn("secondary-column",[attrs.get("class") for _,attrs in layout.ids["favorites"][0][2]])
+        self.assertTrue(inside("stream","radioDialog"))
+        self.assertTrue(inside("url","radioDialog"))
+        for field in ("infoName","infoModel","infoIp","infoPort","infoStatus"):
+            self.assertTrue(inside(field,"devicesDialog"))
+        self.assertNotIn("manage2",layout.ids)
         self.assertIn("primary-column",[attrs.get("class") for _,attrs in layout.ids["volume"][0][2]])
 
     def test_health_assets(self):
