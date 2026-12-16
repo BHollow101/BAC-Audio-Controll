@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.5"
+VERSION = "0.5.0-beta.6"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -558,12 +558,12 @@ def set_pioneer_config(body:PioneerAddress):
         c.execute("INSERT INTO settings(key,value) VALUES('pioneer_receiver',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(json.dumps(config),))
     return config
 
-def pioneer_exchange(d,command):
+def pioneer_value(d,command,pattern,timeout=3):
     # Old VSX receivers use line-based ASCII on TCP 8102. Ignore unsolicited
-    # status messages; only PWR replies confirm power.
-    with socket.create_connection((local_ip(d["ip"]),d["port"]),timeout=3) as sock:
+    # status lines that do not match the requested property.
+    with socket.create_connection((local_ip(d["ip"]),d["port"]),timeout=timeout) as sock:
         sock.sendall((command+"\r\n").encode("ascii"))
-        deadline=time.monotonic()+3
+        deadline=time.monotonic()+timeout
         data=b""
         while len(data)<8192:
             remaining=deadline-time.monotonic()
@@ -573,19 +573,99 @@ def pioneer_exchange(d,command):
             except TimeoutError: break
             if not chunk: break
             data+=chunk
-            match=re.search(rb"(?:^|[\r\n])PWR([012])(?=[\r\n])",data)
-            if match: return "on" if match.group(1)==b"0" else "off"
+            match=re.search(rb"(?:^|[\r\n])"+pattern+rb"(?=[\r\n])",data)
+            if match: return match.group(1).decode("ascii")
+            if re.search(rb"(?:^|[\r\n])E[0-9]{2}(?=[\r\n])",data): break
         return None
+
+def pioneer_exchange(d,command):
+    raw=pioneer_value(d,command,rb"PWR([012])")
+    return None if raw is None else ("on" if raw=="0" else "off")
+
+# Main zone only; direct selection codes, not cyclic source/mode buttons.
+PIONEER_INPUTS={"01":"CD","02":"Tuner","04":"DVD","05":"TV/SAT","10":"VIDEO 1",
+                "14":"VIDEO 2","15":"DVR/BDR","17":"iPod / USB","19":"HDMI 1",
+                "20":"HDMI 2","21":"HDMI 3","22":"HDMI 4","23":"HDMI 5","24":"HDMI 6",
+                "25":"BD","33":"Adapter / Bluetooth","38":"Internetradio",
+                "44":"Media Server","45":"Netzwerk-Favoriten"}
+PIONEER_MODES={"0001":"Stereo","0006":"Auto Surround","0007":"Direct","0008":"Pure Direct",
+               "0009":"Stereo (direkt)","0013":"Pro Logic II Movie","0014":"Pro Logic II Music",
+               "0015":"Pro Logic II Game","0016":"Neo:6 Cinema","0017":"Neo:6 Music"}
+PIONEER_FIELDS={
+    "volume":("?V",rb"VOL([0-9]{3})"), "muted":("?M",rb"MUT([01])"),
+    "input":("?F",rb"FN([0-9]{2})"), "mode":("?S",rb"SR([0-9]{4})"),
+    "tone":("?TO",rb"TO([01])"), "bass":("?BA",rb"BA([0-9]{2})"),
+    "treble":("?TR",rb"TR([0-9]{2})"),
+}
+PIONEER_LOCK=RLock()
+
+def pioneer_call(fn):
+    try:
+        with PIONEER_LOCK: return fn()
+    except OSError as e:
+        raise HTTPException(502,"Pioneer nicht erreichbar.") from e
+
+def pioneer_read(d,field,command=None):
+    query,pattern=PIONEER_FIELDS[field]
+    try: raw=pioneer_value(d,command or query,pattern,timeout=1.2)
+    except OSError: return None
+    if raw is None: return None
+    if field=="volume": return int(raw) if int(raw)<=185 else None
+    if field=="muted": return raw=="0"
+    if field=="tone": return raw=="1"
+    if field in ("bass","treble"): return 6-int(raw) if int(raw)<=12 else None
+    return raw
+
+def pioneer_details(d):
+    try: state=pioneer_exchange(d,"?P")
+    except OSError: state=None
+    result={"configured":True,"power":state or "unknown"}
+    if state=="on":
+        for field in PIONEER_FIELDS:
+            result[field]=pioneer_read(d,field)
+        result["inputs"]=PIONEER_INPUTS
+        result["modes"]=PIONEER_MODES
+    return result
+
+class PioneerControl(BaseModel):
+    action:Literal["volume","muted","input","mode","tone","bass","treble"]
+    value:int|bool|str
+
+@app.post("/api/pioneer/control")
+def pioneer_control(body:PioneerControl):
+    d=pioneer_config()
+    if not d: raise HTTPException(400,"Pioneer zuerst konfigurieren.")
+    field,value=body.action,body.value
+    if field=="volume" and type(value) is int and 0<=value<=185: command=f"{value:03d}VL"
+    elif field=="muted" and type(value) is bool: command="MO" if value else "MF"
+    elif field=="input" and isinstance(value,str) and value in PIONEER_INPUTS: command=value+"FN"
+    elif field=="mode" and isinstance(value,str) and value in PIONEER_MODES: command=value+"SR"
+    elif field=="tone" and type(value) is bool: command=("1" if value else "0")+"TO"
+    elif field in ("bass","treble") and type(value) is int and -6<=value<=6:
+        command=f"{6-value:02d}"+("BA" if field=="bass" else "TR")
+    else: raise HTTPException(400,"Ungültiger oder nicht unterstützter Pioneer-Wert.")
+    def run():
+        if pioneer_exchange(d,"?P")!="on":
+            raise HTTPException(409,"Pioneer ist nicht bestätigt eingeschaltet.")
+        if field=="volume" and value>161:
+            current=pioneer_read(d,"volume")
+            if current is None or value>=current:
+                raise HTTPException(400,"BAC erhöht die Lautstärke nicht über 0 dB.")
+        if field in ("bass","treble") and pioneer_read(d,"tone") is not True:
+            raise HTTPException(409,"Klangregelung ist nicht aktiv oder nicht verfügbar.")
+        # An acknowledgement alone does not prove a setting was accepted.
+        pioneer_read(d,field,command)
+        actual=pioneer_read(d,field)
+        if actual is None or actual!=value:
+            raise HTTPException(502,"Pioneer bestätigt die Einstellung nicht. Sie ist möglicherweise mit dieser Quelle oder diesem Klangmodus nicht verfügbar.")
+        return {"verified":True,field:actual}
+    return pioneer_call(run)
 
 @app.get("/api/pioneer/status")
 def pioneer_status():
     d=pioneer_config()
     if not d: return {"configured":False,"power":"unknown"}
-    def run():
-        try: state=pioneer_exchange(d,"?P")
-        except OSError: state=None
-        return {"configured":True,"power":state or "unknown"}
-    return device_call(run)
+    return pioneer_call(lambda:pioneer_details(d))
 
 @app.post("/api/pioneer/power")
 def pioneer_power(body:PowerSelection):
@@ -604,7 +684,7 @@ def pioneer_power(body:PowerSelection):
                 if state==target: return {"verified":True,"power":state}
         except OSError: pass
         raise HTTPException(502,"Pioneer bestätigt den Power-Zustand nicht. Network Standby und Netzwerkverbindung prüfen.")
-    return device_call(run)
+    return pioneer_call(run)
 
 @app.get("/api/devices/{did}/status")
 def status(did:str):

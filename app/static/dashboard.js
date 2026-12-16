@@ -361,38 +361,103 @@ $('stream').onsubmit=async e=>{
   }else $('manualStreamStatus').textContent=$('message').textContent||'Wiedergabe nicht gestartet.';
 };
 $('addFavorite').onclick=()=>openFavorite();
-let pioneerConfigured=false,pioneerBusy=false;
-function pioneerControls(){
-  for(const key of ['pioneerOn','pioneerOff'])$(key).disabled=!pioneerConfigured||pioneerBusy;
-  $('pioneerRefresh').disabled=pioneerBusy;
+let pioneerConfigured=false,pioneerBusy=false,pioneerData={power:'unknown'},pioneerEditing=false;
+const pioneerDb=v=>v===0?'−∞ dB':typeof v==='number'?((v-161)/2).toLocaleString('de-DE',{minimumFractionDigits:1})+' dB':'–';
+const toneDb=v=>typeof v==='number'?(v>0?'+':'')+v+' dB':'–';
+function pioneerSelect(id,options,current){
+  const select=$(id);select.replaceChildren(new Option('–',''));
+  for(const [code,name] of Object.entries(options||{}))select.add(new Option(name,code));
+  if(current&&!Object.hasOwn(options||{},current))select.add(new Option('Aktiv: '+current,current));
+  select.value=current||'';
 }
-function pioneerState(power){$('pioneerState').textContent=({on:'Eingeschaltet',off:'Standby'})[power]||'Nicht bestätigt';}
+function pioneerControls(){
+  const p=pioneerData,on=p.power==='on'&&!pioneerBusy;
+  const power=$('pioneerPower');
+  power.disabled=!pioneerConfigured||pioneerBusy;
+  power.textContent=({on:'⏻ ON',off:'⏻ OFF'})[p.power]||'⏻ —';
+  power.dataset.state=p.power;
+  power.setAttribute('aria-label',({on:'Power: ON, ausschalten',off:'Power: OFF, einschalten'})[p.power]||'Power: unbekannt, Status prüfen');
+  power.setAttribute('aria-pressed',String(p.power==='on'));
+  $('pioneerRefresh').disabled=pioneerBusy;
+  $('pioneerState').textContent=({on:'Eingeschaltet',off:'Standby'})[p.power]||'Nicht bestätigt';
+  $('pioneerVolume').disabled=!on||!Number.isInteger(p.volume);
+  $('pioneerVolumeDown').disabled=!on||!Number.isInteger(p.volume)||p.volume===0;
+  $('pioneerVolumeUp').disabled=!on||!Number.isInteger(p.volume)||p.volume>=161;
+  $('pioneerMute').disabled=!on||typeof p.muted!=='boolean';
+  $('pioneerMute').textContent=p.muted===true?'Stumm aufheben':'Stumm';
+  $('pioneerMute').setAttribute('aria-pressed',String(p.muted===true));
+  $('pioneerInput').disabled=!on||p.input==null;
+  $('pioneerMode').disabled=!on||p.mode==null;
+  $('pioneerTone').disabled=!on||typeof p.tone!=='boolean';
+  $('pioneerTone').textContent='Klangregelung '+(p.tone===true?'AN':p.tone===false?'AUS':'–');
+  $('pioneerTone').setAttribute('aria-pressed',String(p.tone===true));
+  for(const [id,field] of [['pioneerBass','bass'],['pioneerTreble','treble']])$(id).disabled=!on||p.tone!==true||!Number.isInteger(p[field]);
+}
+function renderPioneer(p){
+  pioneerData=p;
+  $('pioneerVolumeText').textContent=pioneerDb(p.volume);
+  $('pioneerVolume').value=Math.min(161,p.volume??0);
+  pioneerSelect('pioneerInput',p.inputs,p.input);pioneerSelect('pioneerMode',p.modes,p.mode);
+  for(const [id,field] of [['pioneerBass','bass'],['pioneerTreble','treble']]){
+    $(id).value=p[field]??0;$(id+'Text').textContent=toneDb(p[field]);
+  }
+  pioneerControls();
+}
+async function readPioneer(){
+  const r=await api('pioneer/status');pioneerConfigured=r.configured;renderPioneer(r);
+}
 async function refreshPioneer(){
-  if(pioneerBusy)return;pioneerBusy=true;pioneerControls();
-  try{const r=await api('pioneer/status');pioneerConfigured=r.configured;pioneerState(r.power);}
-  catch(e){$('pioneerMessage').textContent=e.message;pioneerState('unknown');}
+  if(pioneerBusy||pioneerEditing)return;pioneerBusy=true;pioneerControls();
+  try{await readPioneer();}
+  catch(e){$('pioneerMessage').textContent=e.message;renderPioneer({power:'unknown'});}
   finally{pioneerBusy=false;pioneerControls();}
 }
 async function openPioneer(){
   $('playerView').hidden=true;$('pioneerView').hidden=false;
   $('playerPage').setAttribute('aria-pressed','false');$('pioneerPage').setAttribute('aria-pressed','true');
-  try{const c=await api('pioneer/config');pioneerConfigured=!!c;if(c){$('pioneerIp').value=c.ip;$('pioneerPort').value=c.port;}else $('pioneerSettings').open=true;await refreshPioneer();}
-  catch(e){$('pioneerMessage').textContent=e.message;}
+  if(pioneerBusy)return;
+  pioneerBusy=true;pioneerControls();
+  try{const c=await api('pioneer/config');pioneerConfigured=!!c;if(c){$('pioneerIp').value=c.ip;$('pioneerPort').value=c.port;}else $('pioneerSettings').open=true;await readPioneer();}
+  catch(e){$('pioneerMessage').textContent=e.message;renderPioneer({power:'unknown'});}
+  finally{pioneerBusy=false;pioneerControls();}
 }
 $('playerPage').onclick=()=>{$('playerView').hidden=false;$('pioneerView').hidden=true;$('playerPage').setAttribute('aria-pressed','true');$('pioneerPage').setAttribute('aria-pressed','false');};
 $('pioneerPage').onclick=openPioneer;
 $('pioneerRefresh').onclick=refreshPioneer;
 $('pioneerForm').onsubmit=async e=>{
-  e.preventDefault();if(pioneerBusy)return;
-  try{await api('pioneer/config','PUT',{ip:$('pioneerIp').value,port:Number($('pioneerPort').value)});$('pioneerMessage').textContent='Verbindung gespeichert.';pioneerConfigured=true;await refreshPioneer();}
-  catch(e){$('pioneerMessage').textContent=e.message;}
+  e.preventDefault();if(pioneerBusy)return;pioneerBusy=true;pioneerControls();
+  try{await api('pioneer/config','PUT',{ip:$('pioneerIp').value,port:Number($('pioneerPort').value)});$('pioneerMessage').textContent='Verbindung gespeichert.';pioneerConfigured=true;await readPioneer();}
+  catch(e){$('pioneerMessage').textContent=e.message;renderPioneer({power:'unknown'});}
+  finally{pioneerBusy=false;pioneerControls();}
 };
-async function setPioneerPower(power){
-  if(!pioneerConfigured||pioneerBusy)return;pioneerBusy=true;pioneerControls();$('pioneerMessage').textContent='Power-Befehl wird gesendet …';
-  try{const r=await api('pioneer/power','POST',{action:power});pioneerState(r.power);$('pioneerMessage').textContent='Gerätezustand bestätigt.';}
-  catch(e){pioneerState('unknown');$('pioneerMessage').textContent=e.message;}
+async function pioneerAction(path,body){
+  if(!pioneerConfigured||pioneerBusy)return;pioneerBusy=true;pioneerControls();
+  $('pioneerMessage').textContent='Befehl wird gesendet …';
+  try{
+    const r=await api('pioneer/'+path,'POST',body);
+    if(!r.verified)throw Error('Einstellung nicht bestätigt.');
+    if(path==='power')renderPioneer({power:r.power});
+    else renderPioneer({...pioneerData,[body.action]:r[body.action]});
+    $('pioneerMessage').textContent='Gerätezustand bestätigt.';
+  }catch(e){$('pioneerMessage').textContent=e.message;}
+  try{await readPioneer();}catch(e){renderPioneer({power:'unknown'});$('pioneerMessage').textContent=e.message;}
   finally{pioneerBusy=false;pioneerControls();}
 }
-$('pioneerOn').onclick=()=>setPioneerPower('on');
-$('pioneerOff').onclick=()=>setPioneerPower('off');
+function pioneerSet(action,value){if(pioneerData.power==='on')return pioneerAction('control',{action,value});}
+$('pioneerPower').onclick=()=>pioneerData.power==='unknown'?refreshPioneer():pioneerAction('power',{action:pioneerData.power==='on'?'off':'on'});
+$('pioneerVolumeDown').onclick=()=>pioneerSet('volume',Math.max(0,pioneerData.volume-1));
+$('pioneerVolumeUp').onclick=()=>pioneerSet('volume',Math.min(161,pioneerData.volume+1));
+$('pioneerMute').onclick=()=>pioneerSet('muted',!pioneerData.muted);
+$('pioneerTone').onclick=()=>pioneerSet('tone',!pioneerData.tone);
+$('pioneerInput').onchange=()=>pioneerSet('input',$('pioneerInput').value);
+$('pioneerMode').onchange=()=>pioneerSet('mode',$('pioneerMode').value);
+for(const [id,field,format] of [['pioneerVolume','volume',pioneerDb],['pioneerBass','bass',toneDb],['pioneerTreble','treble',toneDb]]){
+  const el=$(id);el.onpointerdown=()=>pioneerEditing=true;
+  el.onpointercancel=()=>{pioneerEditing=false;renderPioneer(pioneerData);};
+  el.onpointerup=()=>pioneerEditing=false;
+  el.onblur=()=>pioneerEditing=false;
+  el.oninput=()=>{$(id+'Text').textContent=format(Number(el.value));};
+  el.onchange=()=>{pioneerEditing=false;pioneerSet(field,Number(el.value));};
+}
+setInterval(()=>{if(!$('pioneerView').hidden&&!document.hidden)refreshPioneer();},6000);
 controls();loadDevices().catch(e=>message(e.message));setInterval(refresh,2600);

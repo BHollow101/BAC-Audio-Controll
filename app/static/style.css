@@ -96,3 +96,20 @@
 #pioneerView .panel{max-width:640px}
 #pioneerView details{margin:18px 0}
 #pioneerMessage{min-height:24px;color:var(--accent)}
+/* Pioneer main-zone controls, independent of Linkplay. */
+#pioneerView .panel{max-width:none;min-width:0}
+.pioneer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.pioneer-header-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pioneer-power{min-width:100px;font-weight:700}
+.pioneer-power[data-state="on"]{color:#7ee6ad;border-color:#519c78;background:#17382e}
+.pioneer-power[data-state="off"]{color:#f2a0a0;border-color:#85545b;background:#38262e}
+.pioneer-volume{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;margin:14px 0}
+.pioneer-grid select{width:100%;margin:8px 0}
+.pioneer-grid h2{margin-bottom:14px}
+.pioneer-tone{margin-top:14px}
+.pioneer-tone .tone-grid{margin-top:12px}
+#pioneerMute[aria-pressed="true"],#pioneerTone[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+@media(max-width:720px){.pioneer-grid{grid-template-columns:1fr}}
+.pioneer-volume input{width:100%;min-width:0;accent-color:var(--accent)}
+.pioneer-grid select{display:block;max-width:none}
+@media(max-width:480px){#pioneerView .heading{flex-wrap:wrap}}

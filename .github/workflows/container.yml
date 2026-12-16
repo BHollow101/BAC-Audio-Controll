@@ -34,7 +34,7 @@ jobs:
       - name: Verify dashboard JavaScript
         run: |
           node --check app/static/dashboard.js
-          node --test tests/test_favorites_ui.cjs
+          node --test tests/*.cjs
 
       - name: Read and validate BAC version
         run: |

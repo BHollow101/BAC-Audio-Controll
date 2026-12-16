@@ -289,7 +289,7 @@ class ApiTest(unittest.TestCase):
         html=self.client.get("/").text
         self.assertNotIn('id="playerOn"',html)
         self.assertNotIn('id="playerOff"',html)
-        self.assertIn('id="pioneerOn"',html)
+        self.assertIn('id="pioneerPower"',html)
 
     def test_preset_failed_write_reports_native_reply_and_unchanged_slot(self):
         did=self.register("192.168.1.20","Kitchen","one")
@@ -315,6 +315,59 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(self.client.post("/api/pioneer/power",json={"action":"off"}).status_code,502)
         with patch("main.pioneer_exchange",side_effect=OSError):
             self.assertEqual(self.client.get("/api/pioneer/status").json()["power"],"unknown")
+
+    def test_pioneer_status_and_controls(self):
+        self.client.put("/api/pioneer/config",json={"ip":"192.168.1.30"})
+        replies={"?P":"0","?V":"091","?M":"1","?F":"25","?S":"0006","?TO":"1","?BA":"04","?TR":"09"}
+        def response(d,cmd,pattern,timeout=3):
+            return replies.get(cmd)
+        with patch("main.pioneer_value",side_effect=response):
+            r=self.client.get("/api/pioneer/status").json()
+            self.assertEqual((r["power"],r["volume"],r["muted"],r["input"],r["mode"],r["tone"],r["bass"],r["treble"]),("on",91,False,"25","0006",True,2,-3))
+        cases=[("volume",90,"090VL","?V","090"),("muted",True,"MO","?M","0"),
+               ("input","19","19FN","?F","19"),("mode","0007","0007SR","?S","0007"),
+               ("tone",False,"0TO","?TO","0"),("bass",3,"03BA","?BA","03"),
+               ("treble",-2,"08TR","?TR","08")]
+        for field,value,command,query,raw in cases:
+            with self.subTest(field=field):
+                values={"?P":"0","?TO":"1",query:raw}
+                with patch("main.pioneer_value",side_effect=lambda d,c,p,timeout=3:values.get(c)) as wire:
+                    r=self.client.post("/api/pioneer/control",json={"action":field,"value":value})
+                    self.assertEqual(r.json(),{"verified":True,field:value},r.text)
+                    self.assertEqual([x.args[1] for x in wire.call_args_list][-2:],[command,query])
+        with patch("main.pioneer_value",return_value="1") as wire:
+            r=self.client.get("/api/pioneer/status")
+            self.assertEqual(r.json(),{"configured":True,"power":"off"})
+            self.assertEqual(wire.call_count,1)
+            r=self.client.post("/api/pioneer/control",json={"action":"volume","value":90})
+            self.assertEqual(r.status_code,409)
+            self.assertEqual([x.args[1] for x in wire.call_args_list],["?P","?P"])
+        with patch("main.pioneer_value",side_effect=lambda d,c,p,timeout=3:{"?P":"0","?V":"170"}.get(c)) as wire:
+            self.assertEqual(self.client.post("/api/pioneer/control",json={"action":"volume","value":171}).status_code,400)
+            self.assertNotIn("171VL",[x.args[1] for x in wire.call_args_list])
+            self.assertEqual(self.client.post("/api/pioneer/control",json={"action":"volume","value":90}).status_code,502)
+        with patch("main.pioneer_value") as wire:
+            for field,value in (("volume",186),("input","19FN"),("mode","9999"),("bass",7),("muted",1)):
+                self.assertEqual(self.client.post("/api/pioneer/control",json={"action":field,"value":value}).status_code,400)
+            wire.assert_not_called()
+
+    def test_pioneer_optional_properties_and_reply_parsing(self):
+        self.client.put("/api/pioneer/config",json={"ip":"192.168.1.30"})
+        with patch("main.pioneer_value",side_effect=lambda d,c,p,timeout=3:{"?P":"0","?V":"085"}.get(c)):
+            r=self.client.get("/api/pioneer/status").json()
+            self.assertEqual(r["volume"],85)
+            self.assertIsNone(r["tone"])
+        class Sock:
+            def __init__(self):self.parts=iter([b"PWR0\r\nVO",b"L085\r\n"])
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def sendall(self,payload):self.payload=payload
+            def settimeout(self,t):pass
+            def recv(self,n):return next(self.parts,b"")
+        sock=Sock()
+        with patch("main.socket.create_connection",return_value=sock):
+            self.assertEqual(main.pioneer_read({"ip":"192.168.1.30","port":8102},"volume"),85)
+            self.assertEqual(sock.payload,b"?V\r\n")
 
     def test_pioneer_wire_command_and_fragmented_confirmation(self):
         class Socket:

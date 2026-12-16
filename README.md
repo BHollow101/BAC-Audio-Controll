@@ -1,6 +1,6 @@
-# BAC Audio Control – 0.5.0 beta.5
+# BAC Audio Control – 0.5.0 beta.6
 
-Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
+Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player und Pioneer AV-Receiver. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
 
 **Beta:** Geräteerkennung und UPnP-Steuerung sind noch nicht an realer Hardware geprüft. Kein Login; ausschließlich in vertrauenswürdigen, per Firewall geschützten Heimnetzen betreiben. Nicht öffentlich über Router/Zoraxy freigeben. Andere UPnP-Geräte werden nicht automatisch als kompatibel angenommen; die Erkennung prüft die Arylic-/Linkplay-Statusschnittstelle. Die Verfügbarkeit einzelner UPnP-Befehle hängt von Gerät und Firmware ab.
 
@@ -61,6 +61,7 @@ Equalizer und Internetradio werden über die beiden Schaltflächen unter der Wie
 python3 -m pip install -r requirements.txt -r requirements-dev.txt
 PYTHONPATH=app python3 -m unittest discover -s tests -v
 node --check app/static/dashboard.js
+node --test tests/*.cjs
 ```
 
 Tests simulieren Player; sie ersetzen keine LAN-, Docker- oder Firmware-Tests. Die API hat jetzt explizite Geräte-IDs statt einer globalen Zieladresse. Die bisherige 0.1-API ist nicht kompatibel.
@@ -96,8 +97,11 @@ Favoriten-Kacheln zeigen nur Senderlogo und -name; über **⋮**, langes Drücke
 Über **Einlesen** die aktuelle Belegung aus dem Gerät abrufen. Eine freie Kachel oder ⋮ auf einem belegten Platz öffnet die Auswahl eines Favoriten oder die Eingabe einer eigenen HTTP(S)-Stream-Adresse. BAC versucht zunächst den HTTP-Streamstart und nutzt bei fehlender Bestätigung den normalen UPnP-Streamstart. Die Wiedergabe wird über HTTP-/UPnP-Status und Stream-URI geprüft. Erst danach wird der Arylic-TCP-Befehl MCU+PRE+nnn für den ausgewählten Platz gesendet (auch bei belegten Plätzen). BAC wartet bis zu zehn Abfragen auf die aktualisierte Gerätespeicher-Belegung und meldet Erfolg nur bei identischer Stream-Adresse; andere Plätze werden nicht aktiv beschrieben. Unterstützung eigener Streams und Fernbedienungsabruf sind modell-/firmwareabhängig und müssen real getestet werden. Kein lokaler Ersatz für echte Gerätespeicherung. Das vollständige Preset-XML wird nicht zurückgeschrieben. Ein nativer Löschbefehl ist nicht verifiziert; Plätze können neu belegt werden. Seit beta.5 zeigt BAC bei nicht bestätigtem Schreiben den TCP-Preset-Antwortcode und den Zustand des Zielplatzes an. Für Modelle mit Personal Radio in der Hersteller-Weboberfläche führt ein Link direkt dorthin. Ein echter Gerätespeicher-Erfolg bei eigenen Stream-URLs bleibt firmwareabhängig; BAC speichert keine lokale Ersatzbelegung als native Bestätigung.
 
 
-### Power-Steuerung (beta.5)
+### Pioneer AV-Receiver (beta.6)
 
-- Audio-Player: Power-Tasten entfernt, da ein ausgeschalteter Arylic A50+ beim Hardwaretest weder über HTTP/TCP noch per Wake-on-LAN erreichbar wurde. Normale Wiedergabe-, Stopp- und Pausentasten bleiben unverändert.
-- Pioneer AV-Receiver: eigene Seite, getrennt vom Audio-Player. IP und TCP-Port (Standard 8102) einmal lokal in BAC konfigurieren. Die Hauptzone wird mit `PO` / `PF` geschaltet; `?P` fragt den tatsächlichen Power-Zustand ab. Network Standby im Receiver einschalten. Keine Pioneer-Favoriten- oder Lautstärkesteuerung in dieser Version. Die IP wird nur in der lokalen SQLite-Datenbank gespeichert.
-- Pioneer-Power-Steuerung und native Presets wurden mit simulierten Netzwerkantworten getestet. Ein realer Hardwaretest ist erforderlich.
+- Eigene Seite, getrennt vom Audio-Player. IP und TCP-Port (Standard 8102) einmal lokal in BAC konfigurieren; die lokale SQLite-Konfiguration bleibt beim Update erhalten.
+- Ein Power-Button zeigt den bestätigten Zustand ON/OFF und schaltet beim Tippen in den jeweils anderen Zustand. Bei unbekanntem Status fragt er nur den Zustand ab. Network Standby im Receiver einschalten.
+- Hauptzone: Lautstärke in 0,5-dB-Schritten, Stummschaltung, direkte Eingangswahl, Hörmodus und Klangregelung (Bass/Höhen ±6 dB). In BAC ist eine Lautstärkeerhöhung über 0 dB gesperrt; oberhalb von 0 dB ist eine Verringerung weiterhin möglich.
+- Netzwerkstatus wird bei sichtbarer Pioneer-Seite regelmäßig abgefragt. Nicht gemeldete Funktionen bleiben deaktiviert. Eingänge und Hörmodi sind modell-, quellen- und firmwareabhängig. Keine unbestätigten Einstellungen als Erfolg anzeigen.
+- Power wurde am VSX-921 vom Anwender getestet (Einschalten); die zusätzlichen Steuerfunktionen wurden mit simulierten Netzwerkantworten getestet. Ein realer Hardwaretest dieser Funktionen steht aus.
+- Audio-Player: Power-Tasten bleiben entfernt, da ein ausgeschalteter Arylic A50+ weder über HTTP/TCP noch per Wake-on-LAN erreichbar wurde. Alle bestehenden Audio-Player-Funktionen bleiben unverändert.
