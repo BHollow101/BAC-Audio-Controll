@@ -1,13 +1,13 @@
 services:
   benicke-audio:
-    build:
-      context: "https://github.com/BHollow101/BAC-Audio-Controll.git#main"
-      dockerfile: Dockerfile
-    container_name: ${BAC_CONTAINER_NAME:-benicke-audio}
+    image: "ghcr.io/bhollow101/bac-audio-controll:${BAC_IMAGE_TAG:-beta}"
+    pull_policy: always
+    container_name: ${BAC_CONTAINER_NAME:-bac-audio-controll}
     restart: unless-stopped
     ports:
       - "${BIND_IP:-127.0.0.1}:${PORT:-8095}:8080"
     environment:
+      TZ: Europe/Berlin
       ARYLIC_IP: ${ARYLIC_IP:-}
       UPNP_PORT: ${UPNP_PORT:-49152}
       ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
@@ -20,6 +20,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 15s
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
