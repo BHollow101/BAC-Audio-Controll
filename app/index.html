@@ -24,10 +24,20 @@
 <hr><h2>Geräteinformation</h2><dl><div><dt>Player</dt><dd id="infoName">–</dd></div><div><dt>Modell</dt><dd id="infoModel">–</dd></div><div><dt>IP-Adresse</dt><dd id="infoIp">–</dd></div></dl><button class="secondary" id="manage2">Geräte verwalten</button>
 </section>
 </div>
+<section class="panel library equalizer"><div class="panel-heading"><h2>Klang &amp; Equalizer</h2><button id="eqRefresh" class="secondary">Klang prüfen</button></div>
+<p id="eqStatus" class="muted" aria-live="polite">Bass und Höhen am ausgewählten Player prüfen.</p>
+<div class="tone-grid">
+ <div class="tone"><label for="bass">Bass</label><output id="bassValue">–</output><input id="bass" type="range" min="-5" max="5" step="1" value="0" disabled><div class="tone-label"><span>−10 dB</span><span>0</span><span>+10 dB</span></div></div>
+ <div class="tone"><label for="treble">Höhen</label><output id="trebleValue">–</output><input id="treble" type="range" min="-5" max="5" step="1" value="0" disabled><div class="tone-label"><span>−10 dB</span><span>0</span><span>+10 dB</span></div></div>
+</div></section>
+<section class="panel library radio-library"><div class="panel-heading"><h2>Internetradio-Bibliothek</h2><a class="muted radio-credit" href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a></div>
+<form id="radioSearch" class="radio-filters"><div><label for="radioName">Sendername</label><input id="radioName" placeholder="z. B. Radio Dresden" maxlength="100"></div><div><label for="radioCountry">Land</label><select id="radioCountry"><option value="DE">Deutschland</option><option value="">Weltweit</option><option value="AT">Österreich</option><option value="CH">Schweiz</option><option value="GB">Großbritannien</option><option value="US">USA</option></select></div><div><label for="radioTag">Genre</label><input id="radioTag" placeholder="z. B. rock" maxlength="50"></div><button id="radioSubmit" class="primary">Suchen</button></form>
+<p id="radioStatus" class="muted" role="status">Suche nach einem Sender oder zeige beliebte Sender deines gewählten Landes an.</p>
+<div id="radioResults" class="station-grid"></div><button id="radioMore" class="secondary" hidden>Weitere Sender</button></section>
 <section class="panel library"><div class="panel-heading"><h2>Meine Favoriten</h2><button id="addFavorite" class="primary">＋ Favorit</button></div><div id="favorites" class="station-grid"><p class="muted">Keine Favoriten.</p></div></section>
 <section class="panel library"><div class="panel-heading"><h2>Gerätespeicher</h2><button id="import" class="secondary">↻ Importieren</button></div><div id="stations" class="station-grid"><p class="muted">Wähle einen Player.</p></div></section>
 <p id="message" role="status" aria-live="polite"></p>
-</main><footer><span>BAC Audio Control</span><span>0.4.0 beta.2 · Lokales Heimnetz</span></footer>
+</main><footer><span>BAC Audio Control</span><span>0.4.0 beta.3 · Lokales Heimnetz</span></footer>
 </div>
 <dialog id="devicesDialog"><form method="dialog" class="dialog-heading"><h2>Geräte verwalten</h2><button aria-label="Schließen" class="secondary">✕</button></form>
 <div id="savedDevices" class="device-list"></div><hr>

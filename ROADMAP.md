@@ -50,3 +50,10 @@ Stand: 16.12.2026. Versionsnummern sind Planungsziele, keine zugesagten Termine.
 
 ## Status 0.4.0-beta.1\n\n- Geräteverwaltung, SSDP/UPnP-Suche mit manueller Alternative, Player-IDs, Auswahl, lokale Migration, BAC-Logo, Dashboard und gerätebezogene Favoriten implementiert.\n- Automatisierte API-Tests mit simulierten Geräten bestanden. Browserabnahme und realer SSDP-/Docker-/UPnP-Test stehen noch aus.\n- Die Issues bleiben bis zur Hardwareabnahme offen. mDNS, bereichsbasierte Suche, weitere Geräteprofile und Lichtmodus sind nicht Bestandteil dieser Beta.\n- [#4 Spotify](https://github.com/BHollow101/BAC-Audio-Controll/issues/4) zusätzlich nachgelagert eingeplant; direkte Wiedergabe erst nach Machbarkeitsprüfung.
 
+
+## Status 0.4.0-beta.3
+
+- Lautstärke mit ±5-Prozentpunkte-Tasten (inkl. Grenzwerte und Live-Abfrage am ausgewählten Gerät).
+- Bass/Höhen als vorgezogener Teil von 0.6: dokumentierte TCP-Funktion, Erkennung und Rückleseprüfung; realer Gerätetest offen. Mehrband-EQ bleibt abhängig vom Modell.
+- Internetradio-Verzeichnis über Radio Browser, Suche und direkte Wiedergabe bzw. lokale Favoriten. Externer Dienst; Live-Netzwerk- und Hardwaretest offen.
+- Sieben automatisierte API-Testgruppen lokal bestanden; CI und Registry übernehmen Veröffentlichung.

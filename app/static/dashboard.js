@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null,commandRevision=0;
+let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null,commandRevision=0,eqReady=false,eqBusy=false,radioQuery=null,radioOffset=0,radioBusy=false;
 const vol=$('volume');
 function message(t,id='message'){ $(id).textContent=t; }
 async function api(path,method='GET',body){
@@ -16,7 +16,7 @@ function current(){return devices.find(d=>d.id===active);}
 function controls(){
   const enabled=!!active&&online&&!busy;
   document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
-  vol.disabled=!enabled;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
+  vol.disabled=!enabled;$('eqRefresh').disabled=!active||eqBusy;for(const band of ['bass','treble'])$(band).disabled=!enabled||!eqReady||eqBusy;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
 }
 function resetStatus(){
   online=false;muted=false;drag=false;$('connection').classList.remove('online');
@@ -55,14 +55,14 @@ async function selectDevice(id){
   active=id;epoch++;$('device').value=id;try{localStorage.setItem('bac.device',id);}catch{}
   const d=current();$('subtitle').textContent=d?'Steuerung · '+d.name:'Wähle einen Player aus.';
   $('infoName').textContent=d?.name||'–';$('infoModel').textContent=d?.model||'–';$('infoIp').textContent=d?.ip||'–';
-  resetStatus();$('stations').replaceChildren(node('p','Keine Sender importiert.','muted'));
+  resetStatus();resetEq();$('stations').replaceChildren(node('p','Keine Sender importiert.','muted'));
   $('favorites').replaceChildren(node('p','Keine Favoriten.','muted'));
   if(id){refresh();await loadLists(id,epoch);}
 }
 async function action(path,body,id=active){
   if(!id||busy||id!==active)return;
-  const stamp=epoch;commandRevision++;busy=true;controls();try{const result=await api(route(id,path),'POST',body);if(id===active&&stamp===epoch){if(path==='volume-step'){vol.value=result.volume;$('volumeText').textContent=result.volume+' %';}message('Befehl gesendet');}}
-  catch(e){if(id===active)message(e.message);}
+  const stamp=epoch;commandRevision++;busy=true;controls();try{const result=await api(route(id,path),'POST',body);if(id===active&&stamp===epoch){if(path==='volume-step'){vol.value=result.volume;$('volumeText').textContent=result.volume+' %';}message('Befehl gesendet');}return true;}
+  catch(e){if(id===active)message(e.message);return false;}
   finally{busy=false;controls();refresh();}
 }
 function logoTile(s){const symbol=node('span','♫','symbol');if(!s.logo||!/^https?:\/\//i.test(s.logo))return symbol;
@@ -121,6 +121,63 @@ $('favoriteForm').onsubmit=async e=>{e.preventDefault();const target=favoriteTar
     $('favoriteDialog').close();if(target.did===active)await loadLists(active,epoch);
   }catch(e){message(e.message,'favoriteMessage');}
 };
+
+function resetEq(){eqReady=false;for(const band of ['bass','treble']){$(band).value=0;$(band+'Value').textContent='–';}$('eqStatus').textContent='Bass und Höhen am ausgewählten Player prüfen.';controls();}
+function setToneDisplay(band,value){$(band).value=value;$(band+'Value').textContent=(value>0?'+':'')+(value*2)+' dB';}
+function showEq(data){eqReady=true;for(const band of ['bass','treble'])setToneDisplay(band,data[band]);$('eqStatus').textContent='Bass und Höhen vom Player bestätigt.';}
+async function loadEq(){
+  if(!active||eqBusy)return;
+  const id=active,stamp=epoch;eqBusy=true;controls();$('eqStatus').textContent='Prüfe Klangfunktionen …';
+  try{const data=await api(route(id,'equalizer'));if(id===active&&stamp===epoch)showEq(data);}
+  catch(e){if(id===active&&stamp===epoch){resetEq();$('eqStatus').textContent=e.message;}}
+  finally{eqBusy=false;controls();}
+}
+async function setTone(band,value){
+  if(!eqReady||!active||eqBusy||!online)return;
+  const id=active,stamp=epoch;eqBusy=true;controls();
+  try{const data=await api(route(id,'equalizer'),'POST',{band,value});if(id===active&&stamp===epoch)showEq(data);}
+  catch(e){if(id===active&&stamp===epoch){resetEq();$('eqStatus').textContent=e.message;}}
+  finally{eqBusy=false;controls();}
+}
+$('eqRefresh').onclick=loadEq;
+for(const band of ['bass','treble']){
+  $(band).oninput=()=>setToneDisplay(band,Number($(band).value));
+  $(band).onchange=()=>setTone(band,Number($(band).value));
+}
+
+function catalogCard(s){
+  const card=node('article','','station'),play=btn('',async()=>{
+    if(!active){message('Bitte zuerst einen Player auswählen.');return;}
+    const id=active;
+    if(await action('stream',{url:s.url},id)){
+      api('radio/click/'+encodeURIComponent(s.id),'POST',{}).catch(()=>{});
+    }
+  },'');
+  const description=[s.country,s.codec,s.bitrate>0?s.bitrate+' kbps':''].filter(Boolean).join(' · ');
+  play.append(logoTile(s),node('strong',s.name),node('small',description||'Internetradio'));card.append(play);
+  if(s.tags)card.append(node('small',s.tags));
+  const actions=node('div','','station-actions');
+  actions.append(btn('＋ Favorit',()=>{if(!active){message('Bitte zuerst einen Player auswählen.');return;}openFavorite({name:s.name,url:s.url,logo:s.logo},active);}));
+  card.append(actions);return card;
+}
+async function searchRadio(more=false){
+  if(radioBusy)return;
+  if(!more){radioOffset=0;radioQuery={name:$('radioName').value.trim(),countrycode:$('radioCountry').value,tag:$('radioTag').value.trim()};$('radioResults').replaceChildren();}
+  if(!radioQuery)return;
+  radioBusy=true;$('radioSubmit').disabled=true;$('radioMore').disabled=true;$('radioStatus').textContent='Sender werden gesucht …';
+  try{
+    const params=new URLSearchParams({...radioQuery,offset:String(radioOffset)});
+    const result=await api('radio/search?'+params.toString());
+    $('radioResults').append(...result.stations.map(catalogCard));
+    radioOffset+=40;$('radioMore').hidden=!result.more||radioOffset>2000;
+    const count=$('radioResults').childElementCount;
+    $('radioStatus').textContent=count?count+' Sender angezeigt':'Keine passenden Sender gefunden.';
+  }catch(e){$('radioStatus').textContent=e.message;$('radioMore').hidden=true;}
+  finally{radioBusy=false;$('radioSubmit').disabled=false;$('radioMore').disabled=false;}
+}
+$('radioSearch').onsubmit=e=>{e.preventDefault();searchRadio();};
+$('radioMore').onclick=()=>searchRadio(true);
+
 $('device').onchange=()=>selectDevice($('device').value);
 ['manage','manage2','startSetup'].forEach(id=>$(id).onclick=openDevices);
 document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>action('transport/'+b.dataset.action,{}));

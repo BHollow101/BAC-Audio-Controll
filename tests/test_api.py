@@ -25,6 +25,44 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(r.status_code,200,r.text)
         return r.json()["id"]
 
+    def test_eq_framing_and_device_control(self):
+        class FakeSocket:
+            def __init__(self, packets):
+                self.data=bytearray(b"".join(packets));self.sent=[]
+            def settimeout(self,_):pass
+            def recv(self,n):
+                chunk=self.data[:min(n,7)];del self.data[:len(chunk)];return bytes(chunk)
+            def sendall(self,payload):self.sent.append(payload)
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+        flat=main.eq_packet("MCU+PAS+EQ:bass:05&MCU+PAS+EQ:treble:05&")
+        bass=main.eq_packet("MCU+PAS+EQ:bass:07&MCU+PAS+EQ:treble:05&")
+        sock=FakeSocket([flat,bass])
+        d=self.register("192.168.1.20","Kitchen","one")
+        with patch("main.socket.create_connection",return_value=sock) as connect,patch("main.time.sleep"):
+            r=self.client.post(f"/api/devices/{d}/equalizer",json={"band":"bass","value":2})
+        self.assertEqual(r.json(),{"bass":2,"treble":0})
+        connect.assert_called_once_with(("192.168.1.20",8899),timeout=3)
+        self.assertIn(b"MCU+PAS+EQSet:bass:07&",sock.sent[1])
+        self.assertEqual(self.client.post(f"/api/devices/{d}/equalizer",json={"band":"mid","value":2}).status_code,422)
+        self.assertEqual(self.client.post(f"/api/devices/{d}/equalizer",json={"band":"bass","value":6}).status_code,422)
+        with patch("main.socket.create_connection",side_effect=OSError):
+            self.assertEqual(self.client.get(f"/api/devices/{d}/equalizer").status_code,502)
+
+    def test_radio_catalog(self):
+        sid="9617a958-0601-11e8-ae97-52543be04c81"
+        rows=[{"stationuuid":sid,"name":"Radio Test","url_resolved":"https://example.com/radio","country":"Germany","codec":"MP3","bitrate":128},
+              {"stationuuid":sid,"name":"Local","url_resolved":"http://192.168.1.1/private"}]
+        with patch("main.radio_json",return_value=rows) as call:
+            r=self.client.get("/api/radio/search?name=Test&countrycode=DE&tag=rock")
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(len(r.json()["stations"]),1)
+            self.assertEqual(call.call_args.args[1]["countrycode"],"DE")
+        with patch("main.radio_json",return_value={"ok":True}) as call:
+            self.assertEqual(self.client.post(f"/api/radio/click/{sid}",json={}).json(),{"ok":True})
+            call.assert_called_once_with("/json/url/"+sid)
+        self.assertEqual(self.client.post("/api/radio/click/invalid",json={}).status_code,400)
+
     def test_device_isolation(self):
         a=self.register("192.168.1.20","Kitchen","one")
         b=self.register("192.168.1.21","Study","two")

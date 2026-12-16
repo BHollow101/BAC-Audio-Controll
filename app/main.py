@@ -3,6 +3,8 @@ import ipaddress
 import json
 import os
 import socket
+import struct
+import re
 import sqlite3
 import time
 import urllib.parse
@@ -16,12 +18,12 @@ from threading import RLock, Lock
 from typing import Literal
 from xml.sax.saxutils import escape
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.4.0-beta.2"
+VERSION = "0.4.0-beta.3"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -215,6 +217,9 @@ class Volume(BaseModel):
     value:int=Field(ge=0,le=100)
 class VolumeStep(BaseModel):
     delta:Literal[-5,5]
+class Tone(BaseModel):
+    band:Literal["bass","treble"]
+    value:int=Field(ge=-5,le=5)
 class Mute(BaseModel):
     value:bool
 class Stream(BaseModel):
@@ -233,6 +238,118 @@ def stream_url(url):
     if parsed.scheme not in ("http","https") or not parsed.hostname or parsed.username or parsed.password:
         raise HTTPException(400,"HTTP(S)-Stream erforderlich")
     return url
+
+# Arylic documented extended EQ protocol; firmware must respond with both bands.
+EQ_MAGIC=b"\x18\x96\x18\x20"
+def eq_packet(command):
+    payload=command.encode("ascii")
+    return struct.pack("<4sII8s",EQ_MAGIC,len(payload),sum(payload),b"\0"*8)+payload
+
+def recv_exact(sock,length,deadline):
+    result=bytearray()
+    while len(result)<length:
+        left=deadline-time.monotonic()
+        if left<=0: raise TimeoutError("EQ response timeout")
+        sock.settimeout(left)
+        chunk=sock.recv(length-len(result))
+        if not chunk: raise ConnectionError("EQ connection closed")
+        result.extend(chunk)
+    return bytes(result)
+
+def read_eq(sock):
+    deadline=time.monotonic()+3
+    bands={}
+    for _ in range(32):
+        header=recv_exact(sock,20,deadline)
+        magic,size,checksum,_=struct.unpack("<4sII8s",header)
+        if magic!=EQ_MAGIC or not 1<=size<=65536: raise ValueError("Ungültiges EQ-Paket")
+        payload=recv_exact(sock,size,deadline)
+        if sum(payload)!=checksum: raise ValueError("Ungültige EQ-Prüfsumme")
+        for band,value in re.findall(r"MCU\+PAS\+EQ:(bass|treble):(\d{1,2})&",payload.decode("ascii","replace")):
+            if 0<=int(value)<=10: bands[band]=int(value)-5
+        if len(bands)==2: return bands
+    raise ValueError("Bass/Höhen nicht unterstützt")
+
+def eq_query(sock):
+    sock.sendall(eq_packet("MCU+PAS+EQGet&"))
+    return read_eq(sock)
+
+def eq_control(d,tone=None):
+    with socket.create_connection((local_ip(d["ip"]),8899),timeout=3) as sock:
+        try: state=eq_query(sock)
+        except (OSError,ValueError) as e:
+            raise HTTPException(502,"Bass/Höhen vom Gerät nicht bestätigt. Modell oder TCP-Port 8899 prüfen.") from e
+        if tone and state[tone.band]!=tone.value:
+            time.sleep(.25)
+            sock.sendall(eq_packet(f"MCU+PAS+EQSet:{tone.band}:{tone.value+5:02d}&"))
+            time.sleep(.25)
+            confirmed=eq_query(sock)
+            if confirmed[tone.band]!=tone.value:
+                raise HTTPException(502,"Klangeinstellung wurde vom Player nicht bestätigt.")
+            return confirmed
+        return state
+
+# Only the fixed public directory service is requested by the NAS.
+RADIO_BASE="https://de1.api.radio-browser.info"
+def radio_json(path,params=None):
+    url=RADIO_BASE+path+("?" + urllib.parse.urlencode(params) if params else "")
+    return json.loads(read_url(url,timeout=8,headers={"User-Agent":"BAC-Audio-Control/"+VERSION,"Accept":"application/json"}))
+
+def catalog_url(url):
+    url=stream_url(url)
+    host=urllib.parse.urlsplit(url).hostname
+    if host.lower().rstrip(".")=="localhost" or host.lower().endswith((".local",".internal",".localhost")):
+        raise HTTPException(400,"Lokale Katalogadresse nicht erlaubt")
+    try:
+        addr=ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        if not addr.is_global: raise HTTPException(400,"Lokale Katalogadresse nicht erlaubt")
+    return url
+
+@app.get("/api/radio/search")
+def radio_search(name:str=Query("",max_length=100),countrycode:str=Query("",max_length=2),
+                 tag:str=Query("",max_length=50),offset:int=Query(0,ge=0,le=2000)):
+    params={"name":name.strip(),"countrycode":countrycode.upper(),"tag":tag.strip(),
+            "hidebroken":"true","order":"clickcount","reverse":"true","limit":40,"offset":offset}
+    try:
+        rows=radio_json("/json/stations/search",params)
+        if not isinstance(rows,list): raise ValueError()
+    except Exception as e:
+        raise HTTPException(502,"Internetradio-Verzeichnis derzeit nicht erreichbar.") from e
+    results=[]
+    for row in rows[:40]:
+        try:
+            sid=str(uuid.UUID(row["stationuuid"]))
+            url=catalog_url(row.get("url_resolved") or row["url"])
+            logo=row.get("favicon") or None
+            if logo:
+                try: logo=catalog_url(logo)
+                except (HTTPException,ValueError,TypeError): logo=None
+            results.append({"id":sid,"name":str(row["name"])[:100],"url":url,"logo":logo,
+                            "country":str(row.get("country") or "")[:60],"tags":str(row.get("tags") or "")[:140],
+                            "codec":str(row.get("codec") or "")[:20],"bitrate":row.get("bitrate")})
+        except (HTTPException,ValueError,KeyError,AttributeError,TypeError): continue
+    return {"stations":results,"more":len(rows)>=40}
+
+@app.post("/api/radio/click/{sid}")
+def radio_click(sid:str):
+    try: sid=str(uuid.UUID(sid))
+    except ValueError: raise HTTPException(400,"Ungültige Sender-ID")
+    try: radio_json("/json/url/"+sid)
+    except Exception: return {"ok":False}
+    return {"ok":True}
+
+@app.get("/api/devices/{did}/equalizer")
+def get_equalizer(did:str):
+    d=get_device(did)
+    return device_call(lambda:eq_control(d))
+
+@app.post("/api/devices/{did}/equalizer")
+def set_equalizer(did:str,body:Tone):
+    d=get_device(did)
+    return device_call(lambda:eq_control(d,body))
 
 @app.get("/")
 def index(): return FileResponse(ROOT/"index.html")
