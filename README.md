@@ -59,3 +59,7 @@ Tests simulieren Player; sie ersetzen keine LAN-, Docker- oder Firmware-Tests. D
 ## Backup / Deinstallation
 
 Container mit der passenden Compose-Datei stoppen. Den Ordner `data` und `.env` sichern. Eine alte SQLite-Tabelle `stations` wird bei der Migration nicht gelöscht; alte Versionen können neue Favoriten nicht lesen. Bei Rollback vollständiges Backup von vor dem Upgrade wiederherstellen.
+
+## Portainer Git-Stack
+
+Für einen Git-basierten Stack `compose.yaml` aus dem Branch `main` verwenden. `BAC_DATA_DIR` als absoluten Host-Pfad außerhalb des Git-Checkouts setzen, damit Daten bei Redeployments erhalten bleiben. `BAC_CONTAINER_NAME` kann für einen getrennten Teststack geändert werden; dann auch einen freien `PORT` und einen separaten Datenordner verwenden. Bei Übernahme einer bestehenden Datenbank vorher ein Backup anlegen und die alte Instanz stoppen, bevor die neue dieselbe Datenbank öffnet. Vorhandene `ARYLIC_IP` für die Migration und `UPNP_PORT` aus der alten Konfiguration übernehmen. Nicht öffentlich freigeben.

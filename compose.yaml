@@ -1,7 +1,7 @@
 services:
   benicke-audio:
     build: .
-    container_name: benicke-audio
+    container_name: ${BAC_CONTAINER_NAME:-benicke-audio}
     restart: unless-stopped
     ports:
       - "${BIND_IP:-127.0.0.1}:${PORT:-8095}:8080"
@@ -10,7 +10,7 @@ services:
       UPNP_PORT: ${UPNP_PORT:-49152}
       ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     volumes:
-      - ./data:/data
+      - "${BAC_DATA_DIR:-./data}:/data"
     labels:
       com.centurylinklabs.watchtower.enable: 'false'
     healthcheck:
