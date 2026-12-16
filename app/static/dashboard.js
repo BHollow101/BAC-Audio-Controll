@@ -2,6 +2,37 @@
 const $=id=>document.getElementById(id);
 let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null,commandRevision=0,eqReady=false,eqBusy=false,radioQuery=null,radioOffset=0,radioBusy=false;
 const vol=$('volume');
+const defaultArtwork='/static/bac-logo.webp';
+let artworkURL='';
+function cleanMeta(value){
+  const t=String(value??'').trim();
+  return /^(unknown|unbekannt|null|none|n\/a|-)$/i.test(t)?'':t;
+}
+function isStreamURL(value){return /^https?:\/\//i.test(String(value||''));}
+function streamLabel(value){try{return new URL(value).hostname;}catch{return 'Internetradio';}}
+function artwork(station){
+  const logo=isStreamURL(station?.logo)?station.logo:'';
+  const im=$('nowArt');
+  im.alt=logo?(station?.name||'Senderlogo'):'BAC Audio Control';
+  if(logo===artworkURL)return;
+  artworkURL=logo;
+  im.onerror=()=>{im.onerror=null;im.src=defaultArtwork;im.alt='BAC Audio Control';};
+  im.src=logo||defaultArtwork;
+}
+function renderPlayback(data){
+  const station=data.station, title=cleanMeta(data.title), artist=cleanMeta(data.artist), album=cleanMeta(data.album);
+  const known=cleanMeta(station?.name);
+  $('title').textContent=known||(isStreamURL(title)?streamLabel(title):title)||'Keine Wiedergabe';
+  const details=[];
+  if(known&&title&&!isStreamURL(title)&&title.toLowerCase()!==known.toLowerCase())details.push(title);
+  if(artist&&!isStreamURL(artist)&&!details.includes(artist)&&artist.toLowerCase()!==known.toLowerCase())details.push(artist);
+  $('artist').textContent=details.join(' · ');
+  $('album').textContent=isStreamURL(album)?'':album;
+  $('mode').textContent=station?'Internetradio':(data.mode?'Quelle '+data.mode:'Audio');
+  artwork(station);
+  $('playbackWave').classList.toggle('playing',data.status==='play'||data.status==='playing');
+}
+
 function message(t,id='message'){ $(id).textContent=t; }
 async function api(path,method='GET',body){
   const options={method,cache:'no-store'};
@@ -22,7 +53,7 @@ function resetStatus(){
   online=false;muted=false;drag=false;$('connection').classList.remove('online');
   $('connection').lastChild.textContent=active?' Verbinde …':' Nicht verbunden';
   $('title').textContent='Keine Wiedergabe';$('artist').textContent='';$('album').textContent='';
-  $('mode').textContent='Audio';$('state').textContent='–';$('volumeText').textContent='–';vol.value=0;$('mute').textContent='Stumm';controls();
+  $('mode').textContent='Audio';artwork(null);$('playbackWave').classList.remove('playing');$('state').textContent='–';$('volumeText').textContent='–';vol.value=0;$('mute').textContent='Stumm';controls();
 }
 async function refresh(){
   if(!active||busy||polling)return;const id=active,stamp=epoch,revision=commandRevision;polling=true;
@@ -30,8 +61,7 @@ async function refresh(){
     const s=await api(route(id,'status'));
     if(id!==active||stamp!==epoch||revision!==commandRevision)return;
     online=true;muted=s.mute;$('connection').classList.add('online');$('connection').lastChild.textContent=' Online';
-    $('title').textContent=s.title||'Keine Wiedergabe';$('artist').textContent=s.artist.toLowerCase()==='unknown'?'':s.artist;
-    $('album').textContent=s.album;$('mode').textContent=s.mode?'Quelle '+s.mode:'Audio';
+    renderPlayback(s);
     $('state').textContent=({play:'Wiedergabe',stop:'Gestoppt',pause:'Pausiert'})[s.status]||s.status||'–';
     $('mute').textContent=muted?'Ton an':'Stumm';if(!drag){vol.value=s.volume;$('volumeText').textContent=s.volume+' %';}
   }catch(e){if(id===active&&stamp===epoch&&revision===commandRevision){resetStatus();$('connection').lastChild.textContent=' Offline';}}
@@ -61,14 +91,14 @@ async function selectDevice(id){
 }
 async function action(path,body,id=active){
   if(!id||busy||id!==active)return;
-  const stamp=epoch;commandRevision++;busy=true;controls();try{const result=await api(route(id,path),'POST',body);if(id===active&&stamp===epoch){if(path==='volume-step'){vol.value=result.volume;$('volumeText').textContent=result.volume+' %';}message('Befehl gesendet');}return true;}
+  const stamp=epoch;commandRevision++;busy=true;controls();try{const result=await api(route(id,path),'POST',body);if(id===active&&stamp===epoch){if(path==='volume-step'){vol.value=result.volume;$('volumeText').textContent=result.volume+' %';}if(result.station){$('title').textContent=result.station.name;$('artist').textContent='';$('album').textContent='';$('mode').textContent='Internetradio';artwork(result.station);}message('Befehl gesendet');}return true;}
   catch(e){if(id===active)message(e.message);return false;}
   finally{busy=false;controls();refresh();}
 }
 function logoTile(s){const symbol=node('span','♫','symbol');if(!s.logo||!/^https?:\/\//i.test(s.logo))return symbol;
   const im=node('img');im.alt='';im.referrerPolicy='no-referrer';im.loading='lazy';im.src=s.logo;im.onerror=()=>im.replaceWith(symbol);return im;}
 function stationCard(s,id,isFav){
-  const div=node('article','','station'),play=btn('',()=>{if(id===active)action(isFav?'stream':'preset/'+s.slot,isFav?{url:s.url}:{},id);},'');
+  const div=node('article','','station'),play=btn('',()=>{if(id===active)action(isFav?'stream':'preset/'+s.slot,isFav?{url:s.url,name:s.name,logo:s.logo||null}:{},id);},'');
   play.append(logoTile(s),node('strong',s.name),node('small',isFav?'Eigener Stream':'Speicher '+s.slot));div.append(play);
   const a=node('div','','station-actions');
   if(isFav){a.append(btn('Bearbeiten',()=>openFavorite(s,id)),btn('Löschen',async()=>{if(id!==active||!confirm('Favorit löschen?'))return;try{await api(route(id,'favorites/'+s.id),'DELETE');await loadLists(id,epoch);}catch(e){message(e.message);}},'danger'));}
@@ -151,7 +181,7 @@ function catalogCard(s){
   const card=node('article','','station'),play=btn('',async()=>{
     if(!active){$('radioStatus').textContent='Bitte zuerst einen Player auswählen.';return;}
     const id=active;
-    if(await action('stream',{url:s.url},id)){
+    if(await action('stream',{url:s.url,name:s.name,logo:s.logo||null},id)){
       api('radio/click/'+encodeURIComponent(s.id),'POST',{}).catch(()=>{});
       if($('radioDialog').open)$('radioDialog').close();
     }else if($('radioDialog').open){$('radioStatus').textContent=$('message').textContent||'Wiedergabe nicht gestartet.';}

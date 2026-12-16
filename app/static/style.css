@@ -23,3 +23,19 @@
 #radioDialog .radio-filters{margin-top:14px}
 #radioDialog .station-grid{margin-bottom:8px}
 @media(max-width:760px){.primary-column,.secondary-column{gap:14px}.columns{gap:14px}#eqDialog,#radioDialog{padding:18px}.player-tools button{font-size:14px}}
+
+/* Current station art keeps the player layout stable, even for wide logos. */
+.art{aspect-ratio:1/1}
+.art img{height:100%;width:100%;object-fit:contain;background:#0b1520}
+.meter{height:30px}
+.meter span{height:5px;width:4px;opacity:.35;transform-origin:center}
+.meter span:nth-child(2n),.meter span:nth-child(3n){height:5px}
+.meter.playing span{height:26px;opacity:.9;animation:radio-wave 1.05s ease-in-out infinite alternate;will-change:transform}
+.meter.playing span:nth-child(2){animation-delay:-.22s;animation-duration:.78s}
+.meter.playing span:nth-child(3){animation-delay:-.48s;animation-duration:1.13s}
+.meter.playing span:nth-child(4){animation-delay:-.61s;animation-duration:.91s}
+.meter.playing span:nth-child(5){animation-delay:-.35s;animation-duration:1.21s}
+.meter.playing span:nth-child(6){animation-delay:-.73s;animation-duration:.85s}
+.meter.playing span:nth-child(7){animation-delay:-.14s;animation-duration:1.09s}
+@keyframes radio-wave{0%{transform:scaleY(.18)}45%{transform:scaleY(.95)}100%{transform:scaleY(.38)}}
+@media(prefers-reduced-motion:reduce){.meter.playing span{animation:none;transform:scaleY(.45);will-change:auto}.meter.playing span:nth-child(3n){transform:scaleY(.85)}}

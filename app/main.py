@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.4.0-beta.4"
+VERSION = "0.4.0-beta.5"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -77,6 +77,9 @@ def init_db():
         CREATE TABLE IF NOT EXISTS favorites (
           id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
           name TEXT NOT NULL,url TEXT NOT NULL,logo TEXT);
+        CREATE TABLE IF NOT EXISTS now_playing (
+          device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, url TEXT, logo TEXT, selected_at REAL NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
         configured = os.getenv("ARYLIC_IP", "").strip()
@@ -134,7 +137,7 @@ def status_data(ip):
     return {"online":True,"status":s.get("status"),"volume":int(s["vol"]),
             "mute":str(s.get("mute"))=="1","title":decode(s.get("Title")),
             "artist":decode(s.get("Artist")),"album":decode(s.get("Album")),
-            "mode":s.get("mode"),"eq":s.get("eq")}
+            "mode":s.get("mode"),"eq":s.get("eq"),"uri":next((v for v in (s.get("uri"),s.get("url"),s.get("CurrentURI")) if isinstance(v,str) and v.lower().startswith(("http://","https://"))),"")}
 
 def probe(ip, port=49152):
     ip = local_ip(ip)
@@ -224,6 +227,8 @@ class Mute(BaseModel):
     value:bool
 class Stream(BaseModel):
     url:str=Field(max_length=2048)
+    name:str|None=Field(default=None,max_length=100)
+    logo:str|None=Field(default=None,max_length=2048)
 class Favorite(Stream):
     name:str=Field(min_length=1,max_length=100)
     logo:str|None=Field(default=None,max_length=2048)
@@ -401,10 +406,79 @@ def remove(did:str):
     get_device(did)
     with db() as c: c.execute("DELETE FROM devices WHERE id=?",(did,))
     return {"ok":True}
+def optional_media_url(value):
+    if not isinstance(value,str) or len(value)>2048: return None
+    try: return stream_url(value)
+    except (HTTPException,ValueError): return None
+
+def station_record(name,url=None,logo=None):
+    url=optional_media_url(url)
+    logo=optional_media_url(logo)
+    title=(name or "").strip()[:100]
+    if not title or optional_media_url(title):
+        title=urllib.parse.urlsplit(url).hostname if url else None
+    return {"name":title or "Internetradio","url":url,"logo":logo}
+
+def remember_station(did,station):
+    with db() as c:
+        if station:
+            c.execute("""INSERT INTO now_playing(device_id,name,url,logo,selected_at) VALUES(?,?,?,?,?)
+                         ON CONFLICT(device_id) DO UPDATE SET name=excluded.name,url=excluded.url,logo=excluded.logo,selected_at=excluded.selected_at""",
+                      (did,station["name"],station["url"],station["logo"],time.time()))
+        else:
+            c.execute("DELETE FROM now_playing WHERE device_id=?",(did,))
+
+def known_stations(did,connection):
+    return [dict(row) for row in connection.execute(
+        """SELECT name,url,logo FROM favorites WHERE device_id=?
+           UNION ALL SELECT name,url,logo FROM device_stations WHERE device_id=?""",(did,did))]
+
+def best_match(stations,url):
+    # Preserve the URL path/query; do not identify unrelated stations by domain alone.
+    matches=[row for row in stations if row.get("url") and row["url"].strip()==url.strip()]
+    return next((row for row in matches if optional_media_url(row.get("logo"))),matches[0] if matches else None)
+
+def playback_station(did,data):
+    explicit=optional_media_url(data.get("uri")) or optional_media_url(data.get("title"))
+    mode=str(data.get("mode") or "")
+    with db() as c:
+        row=c.execute("SELECT name,url,logo,selected_at FROM now_playing WHERE device_id=?",(did,)).fetchone()
+        selected=dict(row) if row else None
+        stations=known_stations(did,c)
+    pending=bool(selected and time.time()-selected["selected_at"]<5)
+    if pending and ((explicit and selected.get("url")!=explicit) or mode not in {"2","10","20"}):
+        # Players can report the previous source briefly after accepting a new command.
+        return station_record(selected["name"],selected.get("url"),selected.get("logo"))
+    if mode and mode not in {"0","2","10","20"}:
+        # Other sources, e.g. AirPlay/Bluetooth, must not inherit radio artwork.
+        if selected: remember_station(did,None)
+        return None
+    if explicit:
+        if selected and selected.get("url")==explicit:
+            match=best_match(stations,explicit)
+            return station_record(selected["name"],explicit,selected.get("logo") or (match or {}).get("logo"))
+        match=best_match(stations,explicit)
+        if selected and selected.get("url") and selected["url"]!=explicit:
+            remember_station(did,None)
+        if match: return station_record(match["name"],match["url"],match.get("logo"))
+        return station_record(None,explicit)
+    title=str(data.get("title") or "").strip()
+    if title and title.casefold()!="unknown":
+        named=next((x for x in stations if x["name"].strip().casefold()==title.casefold()),None)
+        if named: return station_record(named["name"],named.get("url"),named.get("logo"))
+    if mode in {"2","10","20"} and selected:
+        # Some firmware reports song metadata but no transport URL.
+        return station_record(selected["name"],selected.get("url"),selected.get("logo"))
+    return None
+
 @app.get("/api/devices/{did}/status")
 def status(did:str):
     d=get_device(did)
-    return device_call(lambda:status_data(d["ip"]))
+    def run():
+        data=status_data(d["ip"])
+        data["station"]=playback_station(did,data)
+        return data
+    return device_call(run)
 @app.get("/api/devices/{did}/stations")
 def stations(did:str):
     get_device(did)
@@ -455,7 +529,11 @@ def preset(did:str,slot:int):
     def run():
         result=http(d["ip"],f"MCUKeyShortClick:{slot}")
         if "unknown" in result.lower() or "error" in result.lower(): raise ValueError(result)
-        return {"reply":result}
+        with db() as c:
+            row=c.execute("SELECT name,url,logo FROM device_stations WHERE device_id=? AND slot=?",(did,slot)).fetchone()
+        station=station_record(row["name"],row["url"],row["logo"]) if row else None
+        remember_station(did,station)
+        return {"reply":result,"station":station}
     return device_call(run)
 @app.post("/api/devices/{did}/stream")
 def stream(did:str,body:Stream):
@@ -463,7 +541,11 @@ def stream(did:str,body:Stream):
     url=stream_url(body.url)
     def run():
         soap(d,"AV","SetAVTransportURI",InstanceID=0,CurrentURI=url,CurrentURIMetaData="")
-        return soap(d,"AV","Play",InstanceID=0,Speed=1)
+        result=soap(d,"AV","Play",InstanceID=0,Speed=1)
+        with db() as c: match=best_match(known_stations(did,c),url)
+        station=station_record(body.name or (match or {}).get("name"),url,body.logo or (match or {}).get("logo"))
+        remember_station(did,station)
+        return {"reply":result,"station":station}
     return device_call(run)
 @app.get("/api/devices/{did}/favorites")
 def favorites(did:str):

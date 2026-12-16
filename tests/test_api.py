@@ -124,6 +124,43 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(self.client.post(f"/api/devices/{did}/import",json={}).json()["count"],1)
         self.assertEqual(self.client.get(f"/api/devices/{did}/stations").json()[0]["slot"],2)
 
+    def test_station_artwork_selection_and_source_switch(self):
+        a=self.register("192.168.1.20","Kitchen","one")
+        b=self.register("192.168.1.21","Study","two")
+        url="https://example.com/stream"
+        logo="https://example.com/logo.png"
+        payload={"url":url,"name":"Station A","logo":logo}
+        with patch("main.soap",return_value={}):
+            r=self.client.post(f"/api/devices/{a}/stream",json=payload)
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(r.json()["station"],payload)
+        data={"online":True,"mode":"2","status":"play","title":url,"artist":"Unknown","album":"Unknown","volume":20}
+        with patch("main.status_data",return_value=data.copy()):
+            station=self.client.get(f"/api/devices/{a}/status").json()["station"]
+            self.assertEqual(station,payload)
+        with patch("main.status_data",return_value=data.copy()):
+            other=self.client.get(f"/api/devices/{b}/status").json()["station"]
+        self.assertEqual(other["name"],"example.com")
+        self.assertIsNone(other["logo"])
+        # Once the command has settled, changing playback mode must drop radio art.
+        with main.db() as c:c.execute("UPDATE now_playing SET selected_at=0 WHERE device_id=?",(a,))
+        with patch("main.status_data",return_value={**data,"mode":"41","title":"Bluetooth track"}):
+            self.assertIsNone(self.client.get(f"/api/devices/{a}/status").json()["station"])
+        with main.db() as c:self.assertIsNone(c.execute("SELECT 1 FROM now_playing WHERE device_id=?",(a,)).fetchone())
+
+    def test_status_matches_existing_favorite_by_stream_url(self):
+        a=self.register("192.168.1.20","Kitchen","one")
+        url="https://stream.example.com/live"
+        logo="https://stream.example.com/icon.png"
+        self.client.post(f"/api/devices/{a}/favorites",json={"name":"Named Radio","url":url,"logo":logo})
+        with patch("main.status_data",return_value={"title":url,"mode":"2","status":"stop","volume":5}):
+            r=self.client.get(f"/api/devices/{a}/status")
+        self.assertEqual(r.json()["station"],{"name":"Named Radio","url":url,"logo":logo})
+        with patch("main.status_data",return_value={"title":"https://other.example.com/live","mode":"2","status":"play","volume":5}):
+            r=self.client.get(f"/api/devices/{a}/status")
+        self.assertEqual(r.json()["station"]["name"],"other.example.com")
+        self.assertIsNone(r.json()["station"]["logo"])
+
     def test_dashboard_dialog_placement(self):
         class LayoutParser(HTMLParser):
             void={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
@@ -143,6 +180,8 @@ class ApiTest(unittest.TestCase):
         self.assertTrue(all(len(v)==1 for v in layout.ids.values()))
         def inside(element,ancestor):
             return any(attrs.get("id")==ancestor for _,attrs in layout.ids[element][0][2])
+        self.assertIn("nowArt",layout.ids)
+        self.assertIn("playbackWave",layout.ids)
         self.assertTrue(inside("bass","eqDialog"))
         self.assertTrue(inside("treble","eqDialog"))
         self.assertTrue(inside("radioSearch","radioDialog"))
