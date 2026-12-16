@@ -1,8 +1,8 @@
 # Alternative for SSDP multicast on Linux. Use this file INSTEAD of compose.yaml.
 services:
-  benicke-audio:
+  bac-audio-controll:
     build: .
-    container_name: ${BAC_CONTAINER_NAME:-benicke-audio}
+    container_name: ${BAC_CONTAINER_NAME:-bac-audio-controll}
     restart: unless-stopped
     network_mode: host
     command: ["uvicorn", "main:app", "--host", "${BIND_IP:-127.0.0.1}", "--port", "${PORT:-8095}"]
