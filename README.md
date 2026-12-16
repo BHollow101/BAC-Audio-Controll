@@ -6,10 +6,10 @@ Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player. Neues re
 
 ## Installation auf UGREEN/Linux
 
-Repository klonen oder ZIP entpacken und den Projektordner als `/volume1/docker/benicke-audio` ablegen. Bei bestehender Installation zunächst Container stoppen und `.env` und `data/` sichern. Nicht mit einem frischen Klon über vorhandene Nutzerdaten schreiben.
+Repository klonen oder ZIP entpacken und den Projektordner als `/volume1/docker/bac-audio-controll` ablegen. Bei bestehender Installation zunächst Container stoppen und `.env` und `data/` sichern. Nicht mit einem frischen Klon über vorhandene Nutzerdaten schreiben.
 
 ```sh
-cd /volume1/docker/benicke-audio
+cd /volume1/docker/bac-audio-controll
 cp -n .env.example .env
 nano .env
 sudo docker compose up -d --build
@@ -74,6 +74,8 @@ Tests simulieren Player; sie ersetzen keine LAN-, Docker- oder Firmware-Tests. D
 Container mit der passenden Compose-Datei stoppen. Den Ordner `data` und `.env` sichern. Eine alte SQLite-Tabelle `stations` wird bei der Migration nicht gelöscht; alte Versionen können neue Favoriten nicht lesen. Bei Rollback vollständiges Backup von vor dem Upgrade wiederherstellen.
 
 ## Portainer Git-Stack (empfohlen)
+
+**Migration bestehender Installationen:** Der Compose-Service und der Standard-Containername heißen jetzt `bac-audio-controll`. Vor dem ersten Update den alten Stack stoppen und den bisherigen Container (bzw. alte verwaiste Container) entfernen, ohne Datenverzeichnisse oder Volumes zu löschen. Die bestehenden Werte für `BAC_DATA_DIR`, `BIND_IP`, `PORT` und weitere Einstellungen übernehmen; ein selbst gesetzter `BAC_CONTAINER_NAME` bleibt gültig. Der Datenordner muss nicht umbenannt werden. Danach den aktualisierten Stack neu bereitstellen.
 
 - Repository: `https://github.com/BHollow101/BAC-Audio-Controll`, Branch `main`, Compose-Pfad `compose.portainer.yaml`.
 - GitHub Actions baut und testet das Image automatisch bei Änderungen an der Anwendung; veröffentlicht werden `ghcr.io/bhollow101/bac-audio-controll:beta`, ein lesbarer Versions-Tag `:v<Anwendungsversion>` (z. B. `:v0.5.0-beta.3`) und zusätzlich `:sha-<12 Zeichen des Commit-SHA>` zur exakten Zuordnung zum Build. Der Versions-Tag wird automatisch aus `app/main.py` abgeleitet.
