@@ -1,0 +1,74 @@
+name: Backfill historical BAC image versions
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/backfill-versions.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  retag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      IMAGE: ghcr.io/bhollow101/bac-audio-controll
+    steps:
+      - name: Sign in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Add version aliases to existing image manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          digest() {
+            local result
+            result=$(docker buildx imagetools inspect "$1") || return
+            printf '%s\n' "$result" | awk '$1 == "Digest:" && !seen {print $2; seen=1}'
+          }
+
+          # Versions verified from app/main.py at each successful historical build.
+          # The original beta.3 has its own alias, because the canonical version
+          # tag already points to the newer build with OCI version metadata.
+          while read -r sha version; do
+            source="$IMAGE:sha-$sha"
+            target="$IMAGE:$version"
+            original=$(digest "$source")
+            [[ "$original" =~ ^sha256:[a-f0-9]{64}$ ]]
+            if existing=$(digest "$target" 2>inspect-error.txt); then
+              if [[ "$existing" != "$original" ]]; then
+                echo "Refusing to overwrite existing tag $target" >&2
+                exit 1
+              fi
+              echo "$version already points to $original"
+            else
+              if ! grep -qiE 'not found|manifest unknown' inspect-error.txt; then
+                cat inspect-error.txt >&2
+                exit 1
+              fi
+              docker buildx imagetools create --prefer-index=false --tag "$target" "$IMAGE@$original"
+            fi
+            test "$(digest "$target")" = "$original"
+            echo "Verified $version = $original"
+          done <<'VERSIONS'
+          5e9c875757d6 v0.4.0-beta.1
+          1da713c4d363 v0.4.0-beta.2
+          dc3e3c9a9287 v0.4.0-beta.3
+          74f7c043fac6 v0.4.0-beta.4
+          aa1e703aeb8d v0.4.0-beta.5
+          2b9bca9318b9 v0.4.0-beta.6
+          7ff19b100a32 v0.5.0-beta.1
+          d5a5b49a11c9 v0.5.0-beta.2
+          7501840ea715 v0.5.0-beta.3-original
+          VERSIONS
+
+      - name: Sign out
+        if: always()
+        run: docker logout ghcr.io
