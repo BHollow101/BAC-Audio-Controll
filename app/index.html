@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BAC Audio Control</title><link rel="icon" href="/static/bac-logo.webp">
-<link rel="stylesheet" href="/static/style.css?v=0.5.0-beta.2"><script defer src="/static/dashboard.js?v=0.5.0-beta.2"></script>
+<link rel="stylesheet" href="/static/style.css?v=0.5.0-beta.3"><script defer src="/static/dashboard.js?v=0.5.0-beta.3"></script>
 </head>
 <body>
 <div class="shell">
@@ -25,12 +25,12 @@
 </div>
 <aside class="secondary-column">
 <section class="panel library"><div class="panel-heading"><h2>Meine Favoriten</h2><button id="addFavorite" class="primary">＋ Favorit</button></div><div id="favorites" class="station-grid"><p class="muted">Keine Favoriten.</p></div></section>
-<section class="panel library"><div class="panel-heading"><h2>Gerätespeicher</h2><button id="import" class="secondary">↻ Importieren</button></div><div id="stations" class="station-grid"><p class="muted">Wähle einen Player.</p></div></section>
+<section class="panel library"><div class="panel-heading"><h2>Gerätespeicher</h2><button id="import" class="secondary">↻ Einlesen</button></div><p class="muted preset-note">10 Plätze · zuletzt eingelesener Gerätespeicher</p><div id="stations" class="station-grid"><p class="muted">Wähle einen Player.</p></div></section>
 </aside>
 </div>
 
 <p id="message" role="status" aria-live="polite"></p>
-</main><footer><span>BAC Audio Control</span><span>0.5.0 beta.2 · Lokales Heimnetz</span></footer>
+</main><footer><span>BAC Audio Control</span><span>0.5.0 beta.3 · Lokales Heimnetz</span></footer>
 </div>
 <dialog id="sourcesDialog" class="source-dialog" aria-labelledby="sourcesHeading"><form method="dialog" class="dialog-heading"><h2 id="sourcesHeading">Wiedergabequellen</h2><button aria-label="Schließen" class="secondary">✕</button></form>
 <p class="muted" id="sourcePlayer"></p><p id="sourceStatus" role="status" aria-live="polite"></p>
@@ -52,6 +52,15 @@
 <h3>Geräte suchen</h3><p class="muted">Suche per SSDP/UPnP. Bei Docker- oder VLAN-Einschränkungen die IP manuell eingeben.</p><button id="discover" class="primary">Heimnetz durchsuchen</button><div id="discovered" class="device-list" aria-live="polite"></div><hr>
 <h3>Manuell hinzufügen</h3><form id="manual"><div class="form-grid"><div><label for="ip">IPv4-Adresse</label><input id="ip" required placeholder="192.168.1.20" inputmode="decimal"></div><div><label for="port">UPnP-Port</label><input id="port" type="number" min="1" max="65535" value="49152" required></div></div><label for="customName">Gerätename (optional)</label><input id="customName" placeholder="z. B. Küche"><div class="form-actions"><button type="button" class="secondary" id="test">Verbindung testen</button><button class="primary" type="submit">Speichern</button></div></form><p id="deviceMessage" role="status" aria-live="polite"></p>
 </dialog>
+<dialog id="presetDialog" aria-labelledby="presetHeading"><form method="dialog" class="dialog-heading"><h2 id="presetHeading">Gerätespeicher</h2><button class="secondary" aria-label="Schließen">✕</button></form>
+<p id="presetExisting" class="muted"></p><form id="presetForm"><label for="presetFavorite">Aus Favoriten wählen</label><select id="presetFavorite"></select>
+<label for="presetName">Sendername</label><input id="presetName" required maxlength="100">
+<label for="presetUrl">Stream-Adresse</label><input id="presetUrl" type="url" required maxlength="2048">
+<label for="presetLogo">Logo-Adresse (optional)</label><input id="presetLogo" type="url" maxlength="2048">
+<p class="muted preset-note">Beim Speichern wird der Stream gestartet und die Belegung vom Gerät zurückgelesen. Eigene Streams sind firmwareabhängig.</p>
+<button type="submit" class="primary" id="presetSave">Im Gerät speichern</button>
+<button type="button" class="secondary" id="presetToFavorite" hidden>Als Favorit übernehmen</button>
+<p id="presetMessage" role="status" aria-live="polite"></p></form></dialog>
 <dialog id="favoriteMenu" class="favorite-menu" aria-labelledby="favoriteMenuName"><form method="dialog" class="dialog-heading"><h2 id="favoriteMenuName">Favoritenoptionen</h2><button class="secondary" aria-label="Schließen">✕</button></form>
 <div class="favorite-menu-actions"><button type="button" class="secondary" id="favoriteMenuEdit">Bearbeiten / Umbenennen</button><button type="button" class="secondary danger" id="favoriteMenuDelete">Favorit löschen</button></div></dialog>
 <dialog id="favoriteDialog"><form method="dialog" class="dialog-heading"><h2 id="favoriteHeading">Favorit hinzufügen</h2><button class="secondary" aria-label="Schließen">✕</button></form><form id="favoriteForm"><label for="favName">Sendername</label><input id="favName" maxlength="100" required><label for="favUrl">Stream-Adresse</label><input id="favUrl" type="url" required><label for="favLogo">Logo-Adresse (optional)</label><input id="favLogo" type="url"><button class="primary" type="submit">Speichern</button><p id="favoriteMessage" role="status"></p></form></dialog>

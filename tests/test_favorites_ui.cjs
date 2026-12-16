@@ -27,7 +27,7 @@ function setup(){
     $:id=>nodes[id],node:(tag,text,cls)=>Object.assign(new Element(tag,text),{className:cls}),
     btn:(text,fn,cls)=>Object.assign(new Element('button',text),{onclick:fn,className:cls}),
     logoTile:()=>new Element('img'),action:(...args)=>calls.push(['play',...args]),
-    openFavorite:(...args)=>calls.push(['edit',...args]),confirm:()=>true,
+    openFavorite:(...args)=>calls.push(['edit',...args]),openPresetMenu:(...args)=>calls.push(['preset-menu',...args]),confirm:()=>true,
     api:async(...args)=>calls.push(['api',...args]),route:(id,p)=>id+'/'+p,
     loadLists:async(...args)=>calls.push(['reload',...args]),message:()=>{},
     setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),
@@ -69,4 +69,14 @@ test('delete targets only chosen favorite and rejects stale player',async()=>{
   menu.emit('click');await nodes.favoriteMenuDelete.emit('click');
   assert.equal(calls[0][1],'one/favorites/fav');assert.equal(calls[0][2],'DELETE');
   menu.emit('click');ctx.epoch++;await nodes.favoriteMenuDelete.emit('click');assert.equal(calls.length,2);
+});
+
+test('empty preset opens assignment; occupied preset plays or opens same options',()=>{
+  const {ctx,calls,fireTimers}=setup();
+  const empty=ctx.stationCard({slot:10},'one',false);
+  empty.children[0].emit('click');assert.equal(calls[0][0],'preset-menu');assert.equal(calls[0][1].slot,10);
+  const filled=ctx.stationCard({slot:3,name:'Radio',url:'https://example.com'},'one',false);
+  filled.children[0].emit('click');assert.equal(calls[1][1],'preset/3');
+  filled.children[1].emit('click');assert.equal(calls[2][0],'preset-menu');
+  filled.children[0].emit('pointerdown');fireTimers();filled.children[0].emit('click');assert.equal(calls.length,4);assert.equal(calls[3][0],'preset-menu');
 });

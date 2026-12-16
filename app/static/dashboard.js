@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null,commandRevision=0,eqReady=false,eqBusy=false,radioQuery=null,radioOffset=0,radioBusy=false;
 const vol=$('volume');
 const defaultArtwork='/static/bac-logo.webp';
-let artworkURL='',currentSource='',sourceRequest=0,favoriteMenuTarget=null;
+let artworkURL='',currentSource='',sourceRequest=0,favoriteMenuTarget=null,presetTarget=null,loadedFavorites=[];
 function cleanMeta(value){
   const t=String(value??'').trim();
   return /^(unknown|unbekannt|null|none|n\/a|-)$/i.test(t)?'':t;
@@ -51,6 +51,7 @@ function controls(){
   $('infoStatus').textContent=active?(online?'Online':'Nicht verbunden'):'Kein Player';
   $('infoStatus').classList.toggle('info-online',!!active&&online);
   document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
+  $('presetSave').disabled=!enabled;
   $('openSources').disabled=!active||!online||busy;updateSourceButtons();
   vol.disabled=!enabled;$('eqRefresh').disabled=!active||eqBusy;$('openEq').disabled=!active;for(const band of ['bass','treble'])$(band).disabled=!enabled||!eqReady||eqBusy;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
 }
@@ -88,7 +89,7 @@ async function loadDevices(preferred){
 async function selectDevice(id){
   if(id&&!devices.some(d=>d.id===id))return;
   if($('sourcesDialog').open)$('sourcesDialog').close();sourceRequest++;
-  closeFavoriteMenu();
+  closeFavoriteMenu();if($('presetDialog').open)$('presetDialog').close();presetTarget=null;loadedFavorites=[];
   active=id;epoch++;$('device').value=id;try{localStorage.setItem('bac.device',id);}catch{}
   const d=current();$('subtitle').textContent=d?'Steuerung · '+d.name:'Wähle einen Player aus.';
   $('infoName').textContent=d?.name||'–';$('infoModel').textContent=d?.model||'–';$('infoIp').textContent=d?.ip||'–';$('infoPort').textContent=d?.port||'–';
@@ -128,47 +129,83 @@ $('favoriteMenuDelete').onclick=async()=>{
   }catch(e){if(target.id===active&&target.stamp===epoch)message(e.message);}
 };
 function stationCard(s,id,isFav){
-  const div=node('article','','station'+(isFav?' favorite-tile':''));
+  const empty=!isFav&&!s.name;
+  const div=node('article','','station favorite-tile'+(!isFav?' preset-tile':'')+(empty?' preset-empty':''));
   let timer=null,press=null,suppressClick=false;
   const cancelPress=()=>{clearTimeout(timer);timer=null;press=null;};
-  const play=btn('',()=>{if(suppressClick){suppressClick=false;return;}if(id===active)action(isFav?'stream':'preset/'+s.slot,isFav?{url:s.url,name:s.name,logo:s.logo||null}:{},id);},'');
-  play.append(logoTile(s),node('strong',s.name));
-  if(!isFav)play.append(node('small','Speicher '+s.slot));
-  div.append(play);
-  if(isFav){
-    play.setAttribute('aria-label',s.name+' abspielen');
-    play.title=s.name;
-    const menu=btn('⋮',()=>openFavoriteMenu(s,id),'favorite-more');
-    menu.setAttribute('aria-label','Optionen für '+s.name);
-    menu.setAttribute('aria-haspopup','dialog');menu.setAttribute('aria-controls','favoriteMenu');
-    menu.title='Favoritenoptionen';div.append(menu);
-    // A held press opens the same accessible dialog, never starts a stream.
-    play.addEventListener('pointerdown',e=>{
-      cancelPress();suppressClick=false;
-      if(!e.isPrimary||e.button!==0)return;
-      press={id:e.pointerId,x:e.clientX,y:e.clientY};
-      timer=setTimeout(()=>{if(!press)return;suppressClick=true;cancelPress();openFavoriteMenu(s,id);},550);
-    });
-    play.addEventListener('pointermove',e=>{
-      if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancelPress();
-    });
-    for(const type of ['pointerup','pointercancel','pointerleave','lostpointercapture'])play.addEventListener(type,cancelPress);
-    play.addEventListener('contextmenu',e=>{e.preventDefault();cancelPress();suppressClick=true;openFavoriteMenu(s,id);});
-    play.addEventListener('click',e=>{if(e.detail===0)suppressClick=false;},true);
-  }else if(s.url&&/^https?:\/\//i.test(s.url)){
-    const a=node('div','','station-actions');
-    a.append(btn('Als Favorit',()=>openFavorite({name:s.name,url:s.url,logo:s.logo},id)));div.append(a);
-  }
+  const openMenu=()=>isFav?openFavoriteMenu(s,id):openPresetMenu(s,id);
+  const title=empty?'Belegen':s.name;
+  const play=btn('',()=>{if(suppressClick){suppressClick=false;return;}if(id!==active)return;if(empty){openMenu();return;}action(isFav?'stream':'preset/'+s.slot,isFav?{url:s.url,name:s.name,logo:s.logo||null}:{},id);},'');
+  if(!isFav)play.append(node('span','Speicher '+s.slot,'preset-number'));
+  play.append(empty?node('span','＋','symbol'):logoTile(s),node('strong',title));
+  play.setAttribute('aria-label',empty?'Speicher '+s.slot+' belegen':title+' abspielen');
+  play.title=title;div.append(play);
+  const menu=btn('⋮',openMenu,'favorite-more');
+  menu.setAttribute('aria-label',isFav?'Optionen für '+s.name:'Optionen für Speicher '+s.slot);
+  menu.setAttribute('aria-haspopup','dialog');menu.setAttribute('aria-controls',isFav?'favoriteMenu':'presetDialog');
+  menu.title='Optionen';div.append(menu);
+  play.addEventListener('pointerdown',e=>{
+    cancelPress();suppressClick=false;
+    if(!e.isPrimary||e.button!==0)return;
+    press={id:e.pointerId,x:e.clientX,y:e.clientY};
+    timer=setTimeout(()=>{if(!press)return;suppressClick=true;cancelPress();openMenu();},550);
+  });
+  play.addEventListener('pointermove',e=>{
+    if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)cancelPress();
+  });
+  for(const type of ['pointerup','pointercancel','pointerleave','lostpointercapture'])play.addEventListener(type,cancelPress);
+  play.addEventListener('contextmenu',e=>{e.preventDefault();cancelPress();suppressClick=true;openMenu();});
+  play.addEventListener('click',e=>{if(e.detail===0)suppressClick=false;},true);
   return div;
 }
 async function loadLists(id,stamp){
   try{const [stations,favs]=await Promise.all([api(route(id,'stations')),api(route(id,'favorites'))]);
     if(id!==active||stamp!==epoch)return;
-    $('stations').replaceChildren(...(stations.length?stations.map(s=>stationCard(s,id,false)):[node('p','Noch keine Sender importiert.','muted')]));
+    loadedFavorites=favs;
+    const slots=new Map(stations.map(s=>{const f=favs.find(f=>f.url===s.url);return [s.slot,f?{...s,name:f.name,logo:f.logo||s.logo}:s];}));
+    $('stations').replaceChildren(...Array.from({length:10},(_,i)=>stationCard(slots.get(i+1)||{slot:i+1},id,false)));
     closeFavoriteMenu();
     $('favorites').replaceChildren(...(favs.length?favs.map(s=>stationCard(s,id,true)):[node('p','Noch keine Favoriten.','muted')]));
   }catch(e){if(id===active&&stamp===epoch)message(e.message);}
 }
+function openPresetMenu(s,id){
+  if(id!==active||$('presetDialog').open)return;
+  presetTarget={station:s,id,stamp:epoch};
+  $('presetHeading').textContent='Speicher '+s.slot;
+  $('presetExisting').textContent=s.name?'Aktuell: '+s.name:'Keine Belegung eingelesen';
+  const select=$('presetFavorite');select.replaceChildren(new Option('Eigene Adresse eingeben',''));
+  for(const f of loadedFavorites)select.append(new Option(f.name,f.id));
+  select.value='';$('presetName').value=s.url?s.name||'':'';
+  $('presetUrl').value=isStreamURL(s.url)?s.url:'';
+  $('presetLogo').value=isStreamURL(s.logo)?s.logo:'';
+  $('presetToFavorite').hidden=!isStreamURL(s.url);
+  $('presetMessage').textContent='';
+  $('presetDialog').showModal();controls();
+}
+$('presetFavorite').onchange=()=>{
+  const f=loadedFavorites.find(f=>f.id===$('presetFavorite').value);
+  if(f){$('presetName').value=f.name;$('presetUrl').value=f.url;$('presetLogo').value=f.logo||'';}
+};
+$('presetToFavorite').onclick=()=>{
+  const target=presetTarget;
+  if(!target||target.id!==active||target.stamp!==epoch)return;
+  $('presetDialog').close();openFavorite({name:target.station.name,url:target.station.url,logo:target.station.logo},target.id);
+};
+$('presetForm').onsubmit=async e=>{
+  e.preventDefault();const target=presetTarget;
+  if(!target||target.id!==active||target.stamp!==epoch||busy||!online)return;
+  if(!confirm('Speicher '+target.station.slot+' am Gerät belegen? Der gewählte Stream wird dafür kurz gestartet. Eine vorhandene Belegung wird ersetzt.'))return;
+  const payload={name:$('presetName').value,url:$('presetUrl').value,logo:$('presetLogo').value||null};
+  commandRevision++;busy=true;controls();$('presetMessage').textContent='Stream wird gestartet und Gerätespeicher geprüft …';
+  try{
+    const result=await api(route(target.id,'preset/'+target.station.slot),'PUT',payload);
+    if(target.id!==active||target.stamp!==epoch)return;
+    if(!result.verified)throw Error('Speicherung nicht bestätigt.');
+    $('presetDialog').close();await loadLists(target.id,target.stamp);message('Speicher '+target.station.slot+' am Gerät bestätigt.');
+  }catch(e){
+    if(target.id===active&&target.stamp===epoch){$('presetMessage').textContent=e.message;message(e.message);await loadLists(target.id,target.stamp);if(e.message.includes('erneut auswählen')){$('presetDialog').close();presetTarget=null;}}
+  }finally{busy=false;controls();refresh();}
+};
 function renderDevices(){
   $('savedDevices').replaceChildren();
   if(!devices.length)$('savedDevices').append(node('p','Noch keine Geräte gespeichert.','muted'));

@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.2"
+VERSION = "0.5.0-beta.3"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -197,7 +197,7 @@ def status_data(ip):
     return {"online":True,"status":s.get("status"),"volume":int(s["vol"]),
             "mute":str(s.get("mute"))=="1","title":decode(s.get("Title")),
             "artist":decode(s.get("Artist")),"album":decode(s.get("Album")),
-            "mode":s.get("mode"),"eq":s.get("eq"),"uri":next((v for v in (s.get("uri"),s.get("url"),s.get("CurrentURI")) if isinstance(v,str) and v.lower().startswith(("http://","https://"))),"")}
+            "mode":s.get("mode"),"eq":s.get("eq"),"uri":next((v for v in (decode(s.get("uri")),decode(s.get("url")),decode(s.get("CurrentURI"))) if v.lower().startswith(("http://","https://"))),"")}
 
 def probe(ip, port=49152):
     ip = local_ip(ip)
@@ -562,26 +562,110 @@ def select_source(did:str,body:SourceSelection):
         return {"ok":True,"requested_source":body.source}
     return device_call(run)
 
+def read_presets(d):
+    root=ET.fromstring(soap(d,"PQ","GetKeyMapping").get("QueueContext"))
+    if root.tag.split("}")[-1]!="KeyList": raise ValueError("KeyList fehlt")
+    rows={}
+    for key in root:
+        if not re.fullmatch(r"Key(?:[1-9]|10)",key.tag): continue
+        slot=int(key.tag[3:])
+        if slot in rows: raise ValueError("Doppelter Speicherplatz")
+        name=key.findtext("Name") or ""
+        url=key.findtext("Url")
+        if url and optional_media_url(decode(url)): url=decode(url)
+        if not name.strip() and not optional_media_url(url): continue
+        rows[slot]={"slot":slot,"name":name.split("_#~")[0] or station_record(None,url)["name"],
+                    "url":url,"logo":key.findtext("PicUrl"),"source":key.findtext("Source")}
+    return rows
+
+def cache_presets(did,rows):
+    with db() as c:
+        c.execute("DELETE FROM device_stations WHERE device_id=?",(did,))
+        c.executemany("INSERT INTO device_stations(device_id,slot,name,url,logo,source) VALUES(?,?,?,?,?,?)",
+                      [(did,r["slot"],r["name"],r["url"],r["logo"],r["source"]) for r in rows.values()])
+
+def cached_presets(did):
+    with db() as c:
+        return {r["slot"]:dict(r) for r in c.execute("SELECT slot,name,url,logo,source FROM device_stations WHERE device_id=? ORDER BY slot",(did,))}
+
 @app.get("/api/devices/{did}/stations")
 def stations(did:str):
     get_device(did)
-    with db() as c: return [dict(r) for r in c.execute("SELECT * FROM device_stations WHERE device_id=? ORDER BY slot",(did,))]
+    return list(cached_presets(did).values())
+
 @app.post("/api/devices/{did}/import")
 def import_stations(did:str):
     d=get_device(did)
     def run():
-        root=ET.fromstring(soap(d,"PQ","GetKeyMapping").get("QueueContext"))
-        if root.tag.split("}")[-1]!="KeyList": raise ValueError("KeyList fehlt")
-        rows=[]
-        for key in root:
-            if key.tag.startswith("Key") and key.tag[3:].isdigit() and key.findtext("Name"):
-                slot=int(key.tag[3:])
-                if 1<=slot<=10: rows.append((did,slot,key.findtext("Name").split("_#~")[0],key.findtext("Url"),key.findtext("PicUrl"),key.findtext("Source")))
-        with db() as c:
-            c.execute("DELETE FROM device_stations WHERE device_id=?",(did,))
-            c.executemany("INSERT INTO device_stations VALUES(?,?,?,?,?,?)",rows)
+        rows=read_presets(d)
+        cache_presets(did,rows)
         return {"count":len(rows)}
     return device_call(run)
+
+def save_current_preset(d,slot):
+    # Official Arylic TCP API: MCU+PRE+nnn stores the current playlist.
+    # Do not rewrite the entire UPnP key table (other services may have hidden data).
+    with socket.create_connection((local_ip(d["ip"]),8899),timeout=3) as sock:
+        sock.sendall(eq_packet(f"MCU+PRE+{slot:03d}"))
+        # Allow firmware to process the command; authoritative confirmation is readback.
+        sock.settimeout(1)
+        try: sock.recv(4096)
+        except TimeoutError: pass
+
+def playing_requested_stream(d,url):
+    state=status_data(d["ip"])
+    if str(state.get("status")).lower() not in ("play","playing"): return False
+    if str(state.get("mode")) not in ("2","10","20"): return False
+    if url in (state.get("uri"),state.get("title")): return True
+    try:
+        info=soap(d,"AV","GetMediaInfo",InstanceID=0)
+        return info.get("CurrentURI")==url
+    except Exception: return False
+
+@app.put("/api/devices/{did}/preset/{slot}")
+def assign_preset(did:str,slot:int,body:Favorite):
+    if not 1<=slot<=10: raise HTTPException(400,"Nur Speicher 1–10 unterstützt")
+    d=get_device(did)
+    url=stream_url(body.url)
+    name=clean_name(body.name)
+    def run():
+        # Require a fresh hardware read, and reject a stale view rather than
+        # overwriting a slot that another controller may have changed.
+        before=read_presets(d)
+        cached=cached_presets(did)
+        cache_presets(did,before)
+        if before.get(slot)!=cached.get(slot):
+            raise HTTPException(409,"Speicherplatz wurde am Gerät geändert. Liste aktualisiert – bitte erneut auswählen.")
+        if before.get(slot,{}).get("url")==url:
+            return {"verified":True,"slot":slot,"station":before[slot]}
+        # Start requested radio stream at the existing volume; never change volume.
+        result=http(d["ip"],"setPlayerCmd:play:"+url)
+        if result.strip().upper()!="OK":
+            raise HTTPException(502,"Player konnte den Stream nicht starten. Speicher wurde nicht geändert.")
+        remember_station(did,station_record(name,url,body.logo))
+        for _ in range(5):
+            if playing_requested_stream(d,url): break
+            time.sleep(.6)
+        else:
+            raise HTTPException(502,"Stream nicht eindeutig als laufend bestätigt. Speicher wurde nicht geändert.")
+        latest=read_presets(d)
+        if latest.get(slot)!=before.get(slot):
+            cache_presets(did,latest)
+            raise HTTPException(409,"Speicherplatz wurde zwischenzeitlich geändert. Bitte erneut auswählen.")
+        try:
+            save_current_preset(d,slot)
+        except Exception as e:
+            raise HTTPException(502,"Speicherbefehl nicht bestätigt. Bitte Gerätespeicher neu einlesen.") from e
+        for _ in range(4):
+            time.sleep(.5)
+            after=read_presets(d)
+            cache_presets(did,after)
+            saved=after.get(slot)
+            if saved and saved.get("url")==url:
+                return {"verified":True,"slot":slot,"station":saved}
+        raise HTTPException(502,"Gerät bestätigt die Stream-Adresse im Speicher nicht. Firmware unterstützt eigene Streams möglicherweise nicht; bitte Fernbedienung prüfen.")
+    return device_call(run)
+
 @app.post("/api/devices/{did}/volume")
 def volume(did:str,body:Volume):
     d=get_device(did)

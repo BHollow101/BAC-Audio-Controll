@@ -203,6 +203,50 @@ class ApiTest(unittest.TestCase):
         with patch("main.http",side_effect=OSError):
             self.assertFalse(self.client.get(f"/api/devices/{a}/sources").json()["inputs_detected"])
 
+    def test_preset_write_verifies_device_and_preserves_other_slots(self):
+        did=self.register("192.168.1.20","Kitchen","one")
+        other=self.register("192.168.1.21","Study","two")
+        url="https://radio.example/live"
+        old={1:{"slot":1,"name":"Old","url":"https://old.example/live","logo":None,"source":"CustomStream"},
+             2:{"slot":2,"name":"Spotify","url":None,"logo":None,"source":"Spotify"}}
+        updated={**old,1:{**old[1],"name":"New","url":url}}
+        main.cache_presets(did,old)
+        main.cache_presets(other,old)
+        with patch("main.read_presets",side_effect=[old,old,updated]),patch("main.http",return_value="OK") as h,patch("main.playing_requested_stream",return_value=True),patch("main.save_current_preset") as save,patch("main.time.sleep"):
+            r=self.client.put(f"/api/devices/{did}/preset/1",json={"name":"New","url":url})
+            self.assertEqual(r.status_code,200,r.text);self.assertTrue(r.json()["verified"])
+            h.assert_called_once_with("192.168.1.20","setPlayerCmd:play:"+url)
+            self.assertEqual(save.call_args.args[0]["ip"],"192.168.1.20");self.assertEqual(save.call_args.args[1],1)
+        self.assertEqual(main.cached_presets(did),updated)
+        self.assertEqual(main.cached_presets(other),old)
+
+    def test_preset_write_rejects_stale_unverified_and_invalid_slot(self):
+        did=self.register("192.168.1.20","Kitchen","one")
+        url="https://radio.example/live"
+        old={1:{"slot":1,"name":"Old","url":"https://old.example/live","logo":None,"source":None}}
+        path=f"/api/devices/{did}/preset/1";payload={"name":"New","url":url}
+        with patch("main.read_presets",return_value=old),patch("main.http") as h,patch("main.save_current_preset") as save:
+            self.assertEqual(self.client.put(path,json=payload).status_code,409);h.assert_not_called();save.assert_not_called()
+        with patch("main.read_presets",return_value=old),patch("main.http",return_value="OK"),patch("main.playing_requested_stream",return_value=False),patch("main.save_current_preset") as save,patch("main.time.sleep"):
+            self.assertEqual(self.client.put(path,json=payload).status_code,502);save.assert_not_called()
+        with patch("main.read_presets",return_value=old),patch("main.http",return_value="OK"),patch("main.playing_requested_stream",return_value=True),patch("main.save_current_preset") as save,patch("main.time.sleep"):
+            self.assertEqual(self.client.put(path,json=payload).status_code,502);save.assert_called_once()
+        self.assertEqual(main.cached_presets(did),old)
+        self.assertEqual(self.client.put(f"/api/devices/{did}/preset/11",json=payload).status_code,400)
+
+    def test_preset_command_framing(self):
+        class Sock:
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def sendall(self,payload):self.payload=payload
+            def settimeout(self,t):pass
+            def recv(self,n):return b""
+        sock=Sock()
+        with patch("main.socket.create_connection",return_value=sock) as connect:
+            main.save_current_preset({"ip":"192.168.1.20"},10)
+        connect.assert_called_once_with(("192.168.1.20",8899),timeout=3)
+        self.assertEqual(sock.payload,main.eq_packet("MCU+PRE+010"))
+
     def test_dashboard_dialog_placement(self):
         class LayoutParser(HTMLParser):
             void={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
@@ -232,6 +276,8 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(layout.ids[element][0][1].get("aria-controls"),dialog)
             self.assertFalse(inside(element,dialog))
         self.assertTrue(inside("sourceOptions","sourcesDialog"))
+        self.assertTrue(inside("presetSave","presetDialog"))
+        self.assertTrue(inside("presetFavorite","presetDialog"))
         self.assertTrue(inside("favoriteMenuEdit","favoriteMenu"))
         self.assertTrue(inside("favoriteMenuDelete","favoriteMenu"))
         self.assertIn("secondary-column",[attrs.get("class") for _,attrs in layout.ids["favorites"][0][2]])
