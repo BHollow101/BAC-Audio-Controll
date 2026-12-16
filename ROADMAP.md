@@ -1,16 +1,16 @@
 # BAC Audio Control – Roadmap und Backlog
 
-Stand: 16.12.2026. Versionsnummern sind Planungsziele, keine zugesagten Termine. Nur 0.1.0 ist als Quellcode-Basis vorhanden; die übrigen Funktionen sind geplant.
+Stand: 16.12.2026. Versionsnummern sind Planungsziele, keine zugesagten Termine. 0.4.0-beta.1 bündelt die erste Implementierung der Schritte 0.2–0.4. Hardware- und Browserabnahme stehen noch aus.
 
 ## Release-Plan
 
 | Version | Schwerpunkt | Status |
 | --- | --- | --- |
 | 0.1.0 | Lokaler Single-Player-Prototyp (Arylic, UPnP, Radio, Gerätespeicher) | Importiert; Hardwaretest offen |
-| 0.2.0 | Ersteinrichtung, manuelle IP-Eingabe, automatische Gerätesuche, Mehrgeräteverwaltung, Player-Auswahl | Nächster Entwicklungsschritt |
-| 0.3.0 | Modernes responsives Dashboard inkl. BAC-Logo und Player-Auswahl | Geplant |
-| 0.4.0 | Senderverwaltung, persönliche Favoriten und Stream-Verwaltung | Geplant |
-| 0.5.0 | Apple Music (MusicKit); Machbarkeit der Wiedergabe auf Netzwerkplayern | Geplant, technische Validierung erforderlich |
+| 0.2.0 | Ersteinrichtung, manuelle IP-Eingabe, automatische Gerätesuche, Mehrgeräteverwaltung, Player-Auswahl | Beta implementiert; Hardwaretest offen |
+| 0.3.0 | Modernes responsives Dashboard inkl. BAC-Logo und Player-Auswahl | Beta implementiert; Browserabnahme offen |
+| 0.4.0 | Senderverwaltung, gerätebezogene lokale Favoriten und Stream-Verwaltung | Beta implementiert; Hardwaretest offen |
+| 0.5.0 | Apple Music (MusicKit) und Spotify; Machbarkeit der Wiedergabe auf Netzwerkplayern | Geplant, technische Validierung erforderlich |
 | 0.6.0 | Equalizer, Quellenwahl und weitere geräteabhängige Steuerungsfunktionen | Geplant |
 | 0.7.0 | Multiroom (Gruppen und synchronisierte Wiedergabe, sofern unterstützt) | Geplant |
 | 0.8.0 | Authentik SSO und Benutzerverwaltung | Geplant |
@@ -48,4 +48,5 @@ Stand: 16.12.2026. Versionsnummern sind Planungsziele, keine zugesagten Termine.
 - [ ] Datenschutz, lokale Konfiguration, Zugriffsschutz; keine Veröffentlichung der unauthentifizierten Schnittstelle im Internet.
 - [ ] Gerätekompatibilität und neue Funktionen erst als implementiert markieren, wenn die zugehörigen Akzeptanzkriterien erfüllt sind.
 
-Bis v0.2.0 bleibt das bestehende Einzelgeräte-System die Entwicklungsbasis. Die neue Architektur wird vor dem visuellen Redesign umgesetzt.
+## Status 0.4.0-beta.1\n\n- Geräteverwaltung, SSDP/UPnP-Suche mit manueller Alternative, Player-IDs, Auswahl, lokale Migration, BAC-Logo, Dashboard und gerätebezogene Favoriten implementiert.\n- Automatisierte API-Tests mit simulierten Geräten bestanden. Browserabnahme und realer SSDP-/Docker-/UPnP-Test stehen noch aus.\n- Die Issues bleiben bis zur Hardwareabnahme offen. mDNS, bereichsbasierte Suche, weitere Geräteprofile und Lichtmodus sind nicht Bestandteil dieser Beta.\n- [#4 Spotify](https://github.com/BHollow101/BAC-Audio-Controll/issues/4) zusätzlich nachgelagert eingeplant; direkte Wiedergabe erst nach Machbarkeitsprüfung.
+

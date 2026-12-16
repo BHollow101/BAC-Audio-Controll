@@ -1,0 +1,77 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from main import app
+import main
+
+class ApiTest(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.db=Path(self.temp.name)/"audio.sqlite3"
+        self.patches=[patch.object(main,"DB",self.db),patch.dict(os.environ,{"ARYLIC_IP":""})]
+        for p in self.patches:p.start()
+        self.client=TestClient(app).__enter__()
+        self.addCleanup(self.temp.cleanup)
+        for p in self.patches:self.addCleanup(p.stop)
+        self.addCleanup(self.client.__exit__,None,None,None)
+
+    def register(self,ip,name,identity):
+        with patch("main.probe",return_value={"ip":ip,"port":49152,"name":name,"model":"Mock","identity":identity}):
+            r=self.client.post("/api/devices",json={"ip":ip})
+        self.assertEqual(r.status_code,200,r.text)
+        return r.json()["id"]
+
+    def test_device_isolation(self):
+        a=self.register("192.168.1.20","Kitchen","one")
+        b=self.register("192.168.1.21","Study","two")
+        self.assertNotEqual(a,b)
+        with patch("main.soap", return_value={}) as call:
+            self.assertEqual(self.client.post(f"/api/devices/{a}/volume",json={"value":20}).status_code,200)
+            self.assertEqual(call.call_args.args[0]["ip"],"192.168.1.20")
+            self.assertEqual(self.client.post(f"/api/devices/{b}/volume",json={"value":30}).status_code,200)
+            self.assertEqual(call.call_args.args[0]["ip"],"192.168.1.21")
+        r=self.client.post(f"/api/devices/{a}/favorites",json={"name":"Test","url":"https://example.com/radio"})
+        f=r.json()["id"]
+        self.assertEqual(len(self.client.get(f"/api/devices/{a}/favorites").json()),1)
+        self.assertEqual(self.client.get(f"/api/devices/{b}/favorites").json(),[])
+        self.assertEqual(self.client.request("DELETE",f"/api/devices/{b}/favorites/{f}",json={}).status_code,404)
+        self.assertEqual(self.client.put(f"/api/devices/{a}/favorites/{f}",json={"name":"Neu","url":"https://example.com/radio"}).status_code,200)
+        self.assertEqual(self.client.get(f"/api/devices/{a}/favorites").json()[0]["name"],"Neu")
+        self.assertEqual(self.client.request("DELETE",f"/api/devices/{a}/favorites/{f}",json={}).status_code,200)
+
+    def test_discovery_duplicates_and_security(self):
+        with patch("main.discover_ips",return_value={"192.168.1.20":49152}),patch("main.probe",return_value={"ip":"192.168.1.20","port":49152,"name":"Kitchen","model":"Mock","identity":"one"}):
+            self.assertEqual(len(self.client.post("/api/discover",json={}).json()),1)
+        a=self.register("192.168.1.20","Kitchen","one")
+        b=self.register("192.168.1.30","Kitchen","one")
+        self.assertEqual(a,b)
+        self.assertEqual(len(self.client.get("/api/devices").json()),1)
+        self.assertEqual(self.client.post("/api/devices/test",json={"ip":"8.8.8.8"}).status_code,400)
+        self.assertEqual(self.client.post("/api/devices/test",json={"ip":"127.0.0.1"}).status_code,400)
+        self.assertEqual(self.client.post("/api/discover",json={},headers={"Origin":"http://evil.example"}).status_code,403)
+        self.assertEqual(self.client.post(f"/api/devices/{a}/volume",json={"value":101}).status_code,422)
+
+    def test_import_migration(self):
+        with sqlite3.connect(self.db) as c:
+            c.execute("CREATE TABLE stations(slot INTEGER PRIMARY KEY,name TEXT,url TEXT,logo TEXT,source TEXT)")
+            c.execute("INSERT INTO stations VALUES(1,'Radio',NULL,NULL,NULL)")
+        with patch.dict(os.environ,{"ARYLIC_IP":"192.168.1.44"}):
+            main.init_db();main.init_db()
+        devices=self.client.get("/api/devices").json()
+        self.assertEqual(len(devices),1)
+        did=devices[0]["id"]
+        self.assertEqual(self.client.get(f"/api/devices/{did}/stations").json()[0]["name"],"Radio")
+        with patch("main.soap",return_value={"QueueContext":"<KeyList><Key2><Name>Neu</Name><Url>http://example.org</Url></Key2></KeyList>"}):
+            self.assertEqual(self.client.post(f"/api/devices/{did}/import",json={}).json()["count"],1)
+        self.assertEqual(self.client.get(f"/api/devices/{did}/stations").json()[0]["slot"],2)
+
+    def test_health_assets(self):
+        self.assertEqual(self.client.get("/health").json()["version"],main.VERSION)
+        for path in ("/","/static/bac-logo.webp","/static/dashboard.js","/static/style.css"):
+            self.assertEqual(self.client.get(path).status_code,200)
+
+if __name__=="__main__":unittest.main()

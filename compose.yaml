@@ -4,10 +4,11 @@ services:
     container_name: benicke-audio
     restart: unless-stopped
     ports:
-      - "${BIND_IP:?BIND_IP in .env setzen}:${PORT:-8095}:8080"
+      - "${BIND_IP:-127.0.0.1}:${PORT:-8095}:8080"
     environment:
-      ARYLIC_IP: ${ARYLIC_IP:?ARYLIC_IP in .env setzen}
+      ARYLIC_IP: ${ARYLIC_IP:-}
       UPNP_PORT: ${UPNP_PORT:-49152}
+      ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     volumes:
       - ./data:/data
     labels:

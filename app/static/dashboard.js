@@ -1,0 +1,133 @@
+'use strict';
+const $=id=>document.getElementById(id);
+let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null;
+const vol=$('volume');
+function message(t,id='message'){ $(id).textContent=t; }
+async function api(path,method='GET',body){
+  const options={method,cache:'no-store'};
+  if(method!=='GET'){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body??{});}
+  const r=await fetch('/api/'+path,options);
+  let j;try{j=await r.json();}catch{throw Error('Keine gültige Serverantwort');}
+  if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Anfrage fehlgeschlagen');
+  return j;
+}
+function route(id,path){return 'devices/'+encodeURIComponent(id)+'/'+path;}
+function current(){return devices.find(d=>d.id===active);}
+function controls(){
+  const enabled=!!active&&online&&!busy;
+  document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
+  vol.disabled=!enabled;$('addFavorite').disabled=!active||busy;
+}
+function resetStatus(){
+  online=false;muted=false;drag=false;$('connection').classList.remove('online');
+  $('connection').lastChild.textContent=active?' Verbinde …':' Nicht verbunden';
+  $('title').textContent='Keine Wiedergabe';$('artist').textContent='';$('album').textContent='';
+  $('mode').textContent='Audio';$('state').textContent='–';$('volumeText').textContent='–';vol.value=0;$('mute').textContent='Stumm';controls();
+}
+async function refresh(){
+  if(!active||busy||polling)return;const id=active,stamp=epoch;polling=true;
+  try{
+    const s=await api(route(id,'status'));
+    if(id!==active||stamp!==epoch)return;
+    online=true;muted=s.mute;$('connection').classList.add('online');$('connection').lastChild.textContent=' Online';
+    $('title').textContent=s.title||'Keine Wiedergabe';$('artist').textContent=s.artist.toLowerCase()==='unknown'?'':s.artist;
+    $('album').textContent=s.album;$('mode').textContent=s.mode?'Quelle '+s.mode:'Audio';
+    $('state').textContent=({play:'Wiedergabe',stop:'Gestoppt',pause:'Pausiert'})[s.status]||s.status||'–';
+    $('mute').textContent=muted?'Ton an':'Stumm';if(!drag){vol.value=s.volume;$('volumeText').textContent=s.volume+' %';}
+  }catch(e){if(id===active&&stamp===epoch){resetStatus();$('connection').lastChild.textContent=' Offline';}}
+  finally{polling=false;controls();if(id!==active||stamp!==epoch)refresh();}
+}
+function node(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
+function btn(text,fn,cls='secondary'){const b=node('button',text,cls);b.type='button';b.onclick=fn;return b;}
+function fillSelect(){
+  $('device').replaceChildren();if(!devices.length)$('device').append(new Option('Kein Player eingerichtet',''));
+  for(const d of devices)$('device').append(new Option(d.name,d.id));
+  $('device').value=active;$('setup').hidden=devices.length>0;
+}
+async function loadDevices(preferred){
+  devices=await api('devices');
+  let saved;try{saved=localStorage.getItem('bac.device');}catch{}
+  const pick=[preferred,active,saved,devices[0]?.id].find(id=>devices.some(d=>d.id===id))||'';
+  fillSelect();await selectDevice(pick);renderDevices();
+}
+async function selectDevice(id){
+  if(id&&!devices.some(d=>d.id===id))return;
+  active=id;epoch++;$('device').value=id;try{localStorage.setItem('bac.device',id);}catch{}
+  const d=current();$('subtitle').textContent=d?'Steuerung · '+d.name:'Wähle einen Player aus.';
+  $('infoName').textContent=d?.name||'–';$('infoModel').textContent=d?.model||'–';$('infoIp').textContent=d?.ip||'–';
+  resetStatus();$('stations').replaceChildren(node('p','Keine Sender importiert.','muted'));
+  $('favorites').replaceChildren(node('p','Keine Favoriten.','muted'));
+  if(id){refresh();await loadLists(id,epoch);}
+}
+async function action(path,body,id=active){
+  if(!id||busy||id!==active)return;
+  busy=true;controls();try{await api(route(id,path),'POST',body);if(id===active)message('Befehl gesendet');}
+  catch(e){if(id===active)message(e.message);}
+  finally{busy=false;controls();refresh();}
+}
+function logoTile(s){const symbol=node('span','♫','symbol');if(!s.logo||!/^https?:\/\//i.test(s.logo))return symbol;
+  const im=node('img');im.alt='';im.referrerPolicy='no-referrer';im.loading='lazy';im.src=s.logo;im.onerror=()=>im.replaceWith(symbol);return im;}
+function stationCard(s,id,isFav){
+  const div=node('article','','station'),play=btn('',()=>{if(id===active)action(isFav?'stream':'preset/'+s.slot,isFav?{url:s.url}:{},id);},'');
+  play.append(logoTile(s),node('strong',s.name),node('small',isFav?'Eigener Stream':'Speicher '+s.slot));div.append(play);
+  const a=node('div','','station-actions');
+  if(isFav){a.append(btn('Bearbeiten',()=>openFavorite(s,id)),btn('Löschen',async()=>{if(id!==active||!confirm('Favorit löschen?'))return;try{await api(route(id,'favorites/'+s.id),'DELETE');await loadLists(id,epoch);}catch(e){message(e.message);}},'danger'));}
+  else if(s.url&&/^https?:\/\//i.test(s.url)){a.append(btn('Als Favorit',()=>openFavorite({name:s.name,url:s.url,logo:s.logo},id)));}
+  if(a.childNodes.length)div.append(a);
+  return div;
+}
+async function loadLists(id,stamp){
+  try{const [stations,favs]=await Promise.all([api(route(id,'stations')),api(route(id,'favorites'))]);
+    if(id!==active||stamp!==epoch)return;
+    $('stations').replaceChildren(...(stations.length?stations.map(s=>stationCard(s,id,false)):[node('p','Noch keine Sender importiert.','muted')]));
+    $('favorites').replaceChildren(...(favs.length?favs.map(s=>stationCard(s,id,true)):[node('p','Noch keine Favoriten.','muted')]));
+  }catch(e){if(id===active&&stamp===epoch)message(e.message);}
+}
+function renderDevices(){
+  $('savedDevices').replaceChildren();
+  if(!devices.length)$('savedDevices').append(node('p','Noch keine Geräte gespeichert.','muted'));
+  for(const d of devices){
+    const row=node('div','','device-row'),info=node('div','','device-name');
+    info.append(node('strong',d.name),node('small',d.ip+' · '+(d.model||'Player')));
+    row.append(info,btn('Auswählen',()=>{$('devicesDialog').close();selectDevice(d.id);}),btn('Umbenennen',async()=>{
+      const name=prompt('Gerätename',d.name);if(!name?.trim())return;
+      try{await api('devices/'+d.id,'PATCH',{name});await loadDevices();}catch(e){message(e.message,'deviceMessage');}
+    }),btn('Entfernen',async()=>{if(!confirm(d.name+' inklusive lokaler Favoriten entfernen?'))return;
+      try{await api('devices/'+d.id,'DELETE');await loadDevices();}catch(e){message(e.message,'deviceMessage');}
+    },'danger'));$('savedDevices').append(row);
+  }
+}
+function openDevices(){renderDevices();message('','deviceMessage');if(!$('devicesDialog').open)$('devicesDialog').showModal();}
+function address(){return {ip:$('ip').value.trim(),port:Number($('port').value)};}
+let registering=false;
+async function register(d,name){
+  if(registering)return;registering=true;message('Player wird geprüft …','deviceMessage');
+  try{const saved=await api('devices','POST',{ip:d.ip,port:d.port,...(name?.trim()?{name:name.trim()}:{})});await loadDevices(saved.id);message('Player gespeichert.','deviceMessage');}
+  catch(e){message(e.message,'deviceMessage');}finally{registering=false;}
+}
+$('manual').onsubmit=e=>{e.preventDefault();register(address(),$('customName').value);};
+$('test').onclick=async()=>{if(!$('manual').reportValidity())return;try{message('Teste Verbindung …','deviceMessage');const d=await api('devices/test','POST',address());message('Kompatibler Player: '+d.name,'deviceMessage');}catch(e){message(e.message,'deviceMessage');}};
+$('discover').onclick=async()=>{
+  const b=$('discover');b.disabled=true;$('discovered').replaceChildren(node('p','Suche läuft …','muted'));
+  try{const results=await api('discover','POST');$('discovered').replaceChildren();
+    if(!results.length)$('discovered').append(node('p','Keine kompatiblen Player gefunden. Bitte IP manuell eingeben.','muted'));
+    for(const d of results){const row=node('div','','device-row'),info=node('div','','device-name');info.append(node('strong',d.name),node('small',d.ip+' · '+d.model));row.append(info,btn('Übernehmen',()=>register(d)));$('discovered').append(row);}
+  }catch(e){$('discovered').replaceChildren(node('p',e.message,'muted'));}finally{b.disabled=false;}
+};
+function openFavorite(s={},did=active){if(!did||did!==active)return;favoriteTarget={did,fid:s.id||null};$('favoriteHeading').textContent=s.id?'Favorit bearbeiten':'Favorit hinzufügen';$('favName').value=s.name||'';$('favUrl').value=s.url||'';$('favLogo').value=s.logo||'';message('','favoriteMessage');$('favoriteDialog').showModal();}
+$('favoriteForm').onsubmit=async e=>{e.preventDefault();const target=favoriteTarget;if(!target)return;
+  try{const data={name:$('favName').value,url:$('favUrl').value,logo:$('favLogo').value||null};
+    await api(route(target.did,'favorites'+(target.fid?'/'+target.fid:'')),target.fid?'PUT':'POST',data);
+    $('favoriteDialog').close();if(target.did===active)await loadLists(active,epoch);
+  }catch(e){message(e.message,'favoriteMessage');}
+};
+$('device').onchange=()=>selectDevice($('device').value);
+['manage','manage2','startSetup'].forEach(id=>$(id).onclick=openDevices);
+document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>action('transport/'+b.dataset.action,{}));
+$('mute').onclick=()=>action('mute',{value:!muted});
+vol.oninput=()=>{drag=true;$('volumeText').textContent=vol.value+' %';};
+vol.onchange=()=>{drag=false;action('volume',{value:Number(vol.value)});};
+$('import').onclick=async()=>{const id=active;await action('import',{},id);if(id===active)loadLists(id,epoch);};
+$('stream').onsubmit=e=>{e.preventDefault();action('stream',{url:$('url').value});};
+$('addFavorite').onclick=()=>openFavorite();
+controls();loadDevices().catch(e=>message(e.message));setInterval(refresh,2600);

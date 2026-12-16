@@ -1,0 +1,27 @@
+# Alternative for SSDP multicast on Linux. Use this file INSTEAD of compose.yaml.
+services:
+  benicke-audio:
+    build: .
+    container_name: benicke-audio
+    restart: unless-stopped
+    network_mode: host
+    command: ["uvicorn", "main:app", "--host", "${BIND_IP:-127.0.0.1}", "--port", "${PORT:-8095}"]
+    environment:
+      ARYLIC_IP: ${ARYLIC_IP:-}
+      UPNP_PORT: ${UPNP_PORT:-49152}
+      ALLOWED_NETWORKS: ${ALLOWED_NETWORKS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      DISCOVERY_INTERFACE: ${DISCOVERY_INTERFACE:-}
+      BAC_HEALTH_HOST: ${BIND_IP:-127.0.0.1}
+      BAC_HEALTH_PORT: ${PORT:-8095}
+    volumes:
+      - ./data:/data
+    labels:
+      com.centurylinklabs.watchtower.enable: 'false'
+    healthcheck:
+      test: [CMD, python, -c, "import os, urllib.request; urllib.request.urlopen('http://'+os.environ['BAC_HEALTH_HOST']+':'+os.environ['BAC_HEALTH_PORT']+'/health',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
