@@ -36,11 +36,21 @@ jobs:
           node --check app/static/dashboard.js
           node --test tests/test_favorites_ui.cjs
 
+      - name: Read and validate BAC version
+        run: |
+          version=$(sed -nE 's/^VERSION = "([^"]+)"$/\1/p' app/main.py)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo "Invalid or missing BAC version" >&2
+            exit 1
+          fi
+          echo "BAC_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Build image
         run: |
           docker build \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$BAC_VERSION" \
             -t "$IMAGE:sha-${GITHUB_SHA:0:12}" .
 
       - name: Verify container and run API tests
@@ -50,7 +60,8 @@ jobs:
             -v "$PWD/requirements-dev.txt:/requirements-dev.txt:ro" \
             --entrypoint sh "$IMAGE:sha-${GITHUB_SHA:0:12}" \
             -c 'pip install --no-cache-dir -r /requirements-dev.txt && PYTHONPATH=/app python -m unittest discover -s /tests -v'
-          docker run --rm --entrypoint python "$IMAGE:sha-${GITHUB_SHA:0:12}" -c 'from main import VERSION; print(VERSION)'
+          actual=$(docker run --rm --entrypoint python "$IMAGE:sha-${GITHUB_SHA:0:12}" -c 'from main import VERSION; print(VERSION)')
+          test "$actual" = "$BAC_VERSION"
 
       - name: Sign in to GHCR
         env:
@@ -61,6 +72,8 @@ jobs:
         run: |
           docker tag "$IMAGE:sha-${GITHUB_SHA:0:12}" "$IMAGE:beta"
           docker push "$IMAGE:sha-${GITHUB_SHA:0:12}"
+          docker tag "$IMAGE:sha-${GITHUB_SHA:0:12}" "$IMAGE:v$BAC_VERSION"
+          docker push "$IMAGE:v$BAC_VERSION"
           docker push "$IMAGE:beta"
 
       - name: Sign out
