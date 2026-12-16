@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.3"
+VERSION = "0.5.0-beta.4"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -177,11 +177,11 @@ def read_url(url, timeout=4, data=None, headers=None):
 def http(ip, command, timeout=4):
     return read_url(f"http://{local_ip(ip)}/httpapi.asp?command=" + urllib.parse.quote(command,safe=":"),timeout).decode("utf-8","replace")
 
-def soap(d, service, action, **args):
+def soap(d, service, action, *, timeout=8, **args):
     urn,path = SERVICES[service]
     params = "".join(f"<{k}>{escape(str(v))}</{k}>" for k,v in args.items())
     body = f'<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:{action} xmlns:u="{urn}">{params}</u:{action}></s:Body></s:Envelope>'
-    data = read_url(f"http://{local_ip(d['ip'])}:{d['port']}{path}",8,body.encode(),
+    data = read_url(f"http://{local_ip(d['ip'])}:{d['port']}{path}",timeout,body.encode(),
         {"Content-Type":"text/xml; charset=utf-8","SOAPACTION":f'"{urn}#{action}"'})
     root = ET.fromstring(data)
     return {e.tag.split("}")[-1]:e.text for e in root.iter() if len(e)==0}
@@ -533,6 +533,98 @@ def playback_station(did,data):
         return station_record(selected["name"],selected.get("url"),selected.get("logo"))
     return None
 
+# Power controls are separate from transport controls. A Linkplay playback
+# status or an open network socket is not proof that its amplifier is on.
+class PowerSelection(BaseModel):
+    action:Literal["on","off"]
+
+@app.post("/api/devices/{did}/power")
+def player_power(did:str,body:PowerSelection):
+    d=get_device(did)
+    def run():
+        command="MCU+POW+"+body.action.upper()
+        try:
+            with socket.create_connection((local_ip(d["ip"]),8899),timeout=3) as sock:
+                sock.sendall(eq_packet(command))
+                sock.settimeout(2)
+                try: reply=sock.recv(4096)
+                except TimeoutError: reply=b""
+        except OSError as e:
+            raise HTTPException(502,"Player im Standby nicht über das Netzwerk erreichbar. Bitte Fernbedienung verwenden.") from e
+        if b"UNKNOWN" in reply.upper() or b"ERROR" in reply.upper():
+            raise HTTPException(502,"Power-Befehl wird von dieser Firmware nicht unterstützt.")
+        # OFF is documented on older SA50 devices; ON and ACK vary by model.
+        return {"sent":True,"verified":False,"message":"Power-Befehl gesendet. Gerätezustand bitte prüfen; Firmware-Bestätigung nicht verfügbar."}
+    return device_call(run)
+
+class PioneerAddress(BaseModel):
+    ip:str
+    port:int=Field(default=8102,ge=1,le=65535)
+
+def pioneer_config():
+    with db() as c:
+        row=c.execute("SELECT value FROM settings WHERE key='pioneer_receiver'").fetchone()
+    return json.loads(row["value"]) if row else None
+
+@app.get("/api/pioneer/config")
+def get_pioneer_config():
+    return pioneer_config()
+
+@app.put("/api/pioneer/config")
+def set_pioneer_config(body:PioneerAddress):
+    config={"ip":local_ip(body.ip),"port":body.port}
+    with db() as c:
+        c.execute("INSERT INTO settings(key,value) VALUES('pioneer_receiver',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(json.dumps(config),))
+    return config
+
+def pioneer_exchange(d,command):
+    # Old VSX receivers use line-based ASCII on TCP 8102. Ignore unsolicited
+    # status messages; only PWR replies confirm power.
+    with socket.create_connection((local_ip(d["ip"]),d["port"]),timeout=3) as sock:
+        sock.sendall((command+"\r\n").encode("ascii"))
+        deadline=time.monotonic()+3
+        data=b""
+        while len(data)<8192:
+            remaining=deadline-time.monotonic()
+            if remaining<=0: break
+            sock.settimeout(remaining)
+            try: chunk=sock.recv(1024)
+            except TimeoutError: break
+            if not chunk: break
+            data+=chunk
+            match=re.search(rb"(?:^|[\r\n])PWR([012])(?=[\r\n])",data)
+            if match: return "on" if match.group(1)==b"0" else "off"
+        return None
+
+@app.get("/api/pioneer/status")
+def pioneer_status():
+    d=pioneer_config()
+    if not d: return {"configured":False,"power":"unknown"}
+    def run():
+        try: state=pioneer_exchange(d,"?P")
+        except OSError: state=None
+        return {"configured":True,"power":state or "unknown"}
+    return device_call(run)
+
+@app.post("/api/pioneer/power")
+def pioneer_power(body:PowerSelection):
+    d=pioneer_config()
+    if not d: raise HTTPException(400,"Pioneer zuerst konfigurieren.")
+    def run():
+        # Discrete commands are safe to retry; never send a blind toggle.
+        target=body.action
+        try:
+            state=pioneer_exchange(d,"PO" if target=="on" else "PF")
+            if state==target: return {"verified":True,"power":state}
+            for _ in range(3):
+                time.sleep(1)
+                try: state=pioneer_exchange(d,"?P")
+                except OSError: continue
+                if state==target: return {"verified":True,"power":state}
+        except OSError: pass
+        raise HTTPException(502,"Pioneer bestätigt den Power-Zustand nicht. Network Standby und Netzwerkverbindung prüfen.")
+    return device_call(run)
+
 @app.get("/api/devices/{did}/status")
 def status(did:str):
     d=get_device(did)
@@ -567,15 +659,17 @@ def read_presets(d):
     if root.tag.split("}")[-1]!="KeyList": raise ValueError("KeyList fehlt")
     rows={}
     for key in root:
-        if not re.fullmatch(r"Key(?:[1-9]|10)",key.tag): continue
-        slot=int(key.tag[3:])
+        tag=key.tag.split("}")[-1]
+        if not re.fullmatch(r"Key(?:[1-9]|10)",tag): continue
+        slot=int(tag[3:])
         if slot in rows: raise ValueError("Doppelter Speicherplatz")
-        name=key.findtext("Name") or ""
-        url=key.findtext("Url")
-        if url and optional_media_url(decode(url)): url=decode(url)
+        fields={child.tag.split("}")[-1].lower():child.text for child in key}
+        name=fields.get("name") or ""
+        url=fields.get("url")
+        if url and optional_media_url(decode(url)): url=decode(url).strip()
         if not name.strip() and not optional_media_url(url): continue
         rows[slot]={"slot":slot,"name":name.split("_#~")[0] or station_record(None,url)["name"],
-                    "url":url,"logo":key.findtext("PicUrl"),"source":key.findtext("Source")}
+                    "url":url,"logo":fields.get("picurl"),"source":fields.get("source")}
     return rows
 
 def cache_presets(did,rows):
@@ -612,15 +706,63 @@ def save_current_preset(d,slot):
         try: sock.recv(4096)
         except TimeoutError: pass
 
+def start_upnp_stream(d,url):
+    # Same path as normal BAC radio playback, known to work on more firmware.
+    soap(d,"AV","SetAVTransportURI",InstanceID=0,CurrentURI=url,CurrentURIMetaData="")
+    return soap(d,"AV","Play",InstanceID=0,Speed=1)
+
 def playing_requested_stream(d,url):
-    state=status_data(d["ip"])
-    if str(state.get("status")).lower() not in ("play","playing"): return False
-    if str(state.get("mode")) not in ("2","10","20"): return False
-    if url in (state.get("uri"),state.get("title")): return True
+    # Firmware may omit the URL from getPlayerStatus, or put artwork in uri.
+    # UPnP can independently report transport state and the actual track URL.
     try:
-        info=soap(d,"AV","GetMediaInfo",InstanceID=0)
-        return info.get("CurrentURI")==url
-    except Exception: return False
+        state=status_data(d["ip"])
+    except (OSError,ValueError,KeyError,TypeError):
+        state={}
+    raw_mode=str(state.get("mode") or "").strip()
+    if raw_mode:
+        try: mode=int(raw_mode)
+        except ValueError: return False
+        # Older Linkplay firmware also reports 12–19 / 21–29.
+        if mode not in {0,2,10,*range(12,30)}: return False
+    else:
+        mode=None
+    http_playing=str(state.get("status") or "").lower() in {"play","playing"}
+    if http_playing and mode not in (None,0) and url in (state.get("uri"),state.get("title")):
+        return True
+    def av(action):
+        try: return soap(d,"AV",action,InstanceID=0,timeout=2)
+        except (OSError,ValueError,TypeError,ET.ParseError): return {}
+    transport=av("GetTransportInfo").get("CurrentTransportState","")
+    # Explicit stopped/paused/transitioning UPnP state must not be overridden.
+    if transport and str(transport).upper()!="PLAYING": return False
+    if not (str(transport).upper()=="PLAYING" or (http_playing and mode not in (None,0))):
+        return False
+    media=av("GetMediaInfo")
+    if decode(media.get("CurrentURI"))==url: return True
+    return decode(av("GetPositionInfo").get("TrackURI"))==url
+
+def wait_for_requested_stream(d,url,attempts=8):
+    deadline=time.monotonic()+10
+    for _ in range(attempts):
+        if playing_requested_stream(d,url): return True
+        if time.monotonic()>=deadline: break
+        time.sleep(1)
+    return False
+
+def start_preset_stream(d,url):
+    # HTTP mode is the preferred source for native presets. Fall back to the
+    # UPnP playback path if the device does not acknowledge/report it.
+    try:
+        accepted=http(d["ip"],"setPlayerCmd:play:"+url).strip().upper()=="OK"
+    except (OSError,ValueError):
+        accepted=False
+    if accepted and wait_for_requested_stream(d,url): return
+    try:
+        start_upnp_stream(d,url)
+    except (OSError,ValueError,ET.ParseError) as e:
+        raise HTTPException(502,"Stream-Start über HTTP und UPnP nicht bestätigt. Speicher wurde nicht geändert.") from e
+    if wait_for_requested_stream(d,url): return
+    raise HTTPException(502,"Stream nicht eindeutig bestätigt (HTTP und UPnP). Bitte prüfen, ob der gewählte Sender am Player tatsächlich läuft. Speicher wurde nicht geändert.")
 
 @app.put("/api/devices/{did}/preset/{slot}")
 def assign_preset(did:str,slot:int,body:Favorite):
@@ -639,15 +781,8 @@ def assign_preset(did:str,slot:int,body:Favorite):
         if before.get(slot,{}).get("url")==url:
             return {"verified":True,"slot":slot,"station":before[slot]}
         # Start requested radio stream at the existing volume; never change volume.
-        result=http(d["ip"],"setPlayerCmd:play:"+url)
-        if result.strip().upper()!="OK":
-            raise HTTPException(502,"Player konnte den Stream nicht starten. Speicher wurde nicht geändert.")
+        start_preset_stream(d,url)
         remember_station(did,station_record(name,url,body.logo))
-        for _ in range(5):
-            if playing_requested_stream(d,url): break
-            time.sleep(.6)
-        else:
-            raise HTTPException(502,"Stream nicht eindeutig als laufend bestätigt. Speicher wurde nicht geändert.")
         latest=read_presets(d)
         if latest.get(slot)!=before.get(slot):
             cache_presets(did,latest)
@@ -656,14 +791,19 @@ def assign_preset(did:str,slot:int,body:Favorite):
             save_current_preset(d,slot)
         except Exception as e:
             raise HTTPException(502,"Speicherbefehl nicht bestätigt. Bitte Gerätespeicher neu einlesen.") from e
-        for _ in range(4):
-            time.sleep(.5)
-            after=read_presets(d)
+        # Firmware can take several seconds to commit a preset. Never report
+        # success from an ACK or a cached/local favorite alone.
+        for _ in range(10):
+            time.sleep(1)
+            try:
+                after=read_presets(d)
+            except (OSError,ValueError,TypeError,ET.ParseError):
+                continue
             cache_presets(did,after)
             saved=after.get(slot)
             if saved and saved.get("url")==url:
                 return {"verified":True,"slot":slot,"station":saved}
-        raise HTTPException(502,"Gerät bestätigt die Stream-Adresse im Speicher nicht. Firmware unterstützt eigene Streams möglicherweise nicht; bitte Fernbedienung prüfen.")
+        raise HTTPException(502,"Speicherbefehl gesendet, aber neue Stream-Adresse nicht vom Gerät bestätigt. Bitte Gerätespeicher erneut einlesen; eigene Streams sind firmwareabhängig.")
     return device_call(run)
 
 @app.post("/api/devices/{did}/volume")
@@ -707,8 +847,7 @@ def stream(did:str,body:Stream):
     d=get_device(did)
     url=stream_url(body.url)
     def run():
-        soap(d,"AV","SetAVTransportURI",InstanceID=0,CurrentURI=url,CurrentURIMetaData="")
-        result=soap(d,"AV","Play",InstanceID=0,Speed=1)
+        result=start_upnp_stream(d,url)
         with db() as c: match=best_match(known_stations(did,c),url)
         station=station_record(body.name or (match or {}).get("name"),url,body.logo or (match or {}).get("logo"))
         remember_station(did,station)

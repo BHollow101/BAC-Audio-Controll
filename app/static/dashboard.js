@@ -52,6 +52,7 @@ function controls(){
   $('infoStatus').classList.toggle('info-online',!!active&&online);
   document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
   $('presetSave').disabled=!enabled;
+  $('playerOn').disabled=!active||busy; $('playerOff').disabled=!active||busy||!online;
   $('openSources').disabled=!active||!online||busy;updateSourceButtons();
   vol.disabled=!enabled;$('eqRefresh').disabled=!active||eqBusy;$('openEq').disabled=!active;for(const band of ['bass','treble'])$(band).disabled=!enabled||!eqReady||eqBusy;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
 }
@@ -360,4 +361,50 @@ $('stream').onsubmit=async e=>{
   }else $('manualStreamStatus').textContent=$('message').textContent||'Wiedergabe nicht gestartet.';
 };
 $('addFavorite').onclick=()=>openFavorite();
+// A power-on request must be available even when the selected player is offline.
+async function playerPower(power){
+  if(!active||busy)return;
+  const id=active,stamp=epoch;
+  if(power==='off'&&!confirm('Player in Standby schalten? Einige Modelle sind danach nur per Fernbedienung wieder einschaltbar.'))return;
+  busy=true;commandRevision++;controls();
+  try{const r=await api(route(id,'power'),'POST',{action:power});if(id===active&&stamp===epoch)message(r.message);}
+  catch(e){if(id===active&&stamp===epoch)message(e.message);}
+  finally{busy=false;controls();refresh();}
+}
+$('playerOn').onclick=()=>playerPower('on');
+$('playerOff').onclick=()=>playerPower('off');
+let pioneerConfigured=false,pioneerBusy=false;
+function pioneerControls(){
+  for(const key of ['pioneerOn','pioneerOff'])$(key).disabled=!pioneerConfigured||pioneerBusy;
+  $('pioneerRefresh').disabled=pioneerBusy;
+}
+function pioneerState(power){$('pioneerState').textContent=({on:'Eingeschaltet',off:'Standby'})[power]||'Nicht bestätigt';}
+async function refreshPioneer(){
+  if(pioneerBusy)return;pioneerBusy=true;pioneerControls();
+  try{const r=await api('pioneer/status');pioneerConfigured=r.configured;pioneerState(r.power);}
+  catch(e){$('pioneerMessage').textContent=e.message;pioneerState('unknown');}
+  finally{pioneerBusy=false;pioneerControls();}
+}
+async function openPioneer(){
+  $('playerView').hidden=true;$('pioneerView').hidden=false;
+  $('playerPage').setAttribute('aria-pressed','false');$('pioneerPage').setAttribute('aria-pressed','true');
+  try{const c=await api('pioneer/config');pioneerConfigured=!!c;if(c){$('pioneerIp').value=c.ip;$('pioneerPort').value=c.port;}else $('pioneerSettings').open=true;await refreshPioneer();}
+  catch(e){$('pioneerMessage').textContent=e.message;}
+}
+$('playerPage').onclick=()=>{$('playerView').hidden=false;$('pioneerView').hidden=true;$('playerPage').setAttribute('aria-pressed','true');$('pioneerPage').setAttribute('aria-pressed','false');};
+$('pioneerPage').onclick=openPioneer;
+$('pioneerRefresh').onclick=refreshPioneer;
+$('pioneerForm').onsubmit=async e=>{
+  e.preventDefault();if(pioneerBusy)return;
+  try{await api('pioneer/config','PUT',{ip:$('pioneerIp').value,port:Number($('pioneerPort').value)});$('pioneerMessage').textContent='Verbindung gespeichert.';pioneerConfigured=true;await refreshPioneer();}
+  catch(e){$('pioneerMessage').textContent=e.message;}
+};
+async function setPioneerPower(power){
+  if(!pioneerConfigured||pioneerBusy)return;pioneerBusy=true;pioneerControls();$('pioneerMessage').textContent='Power-Befehl wird gesendet …';
+  try{const r=await api('pioneer/power','POST',{action:power});pioneerState(r.power);$('pioneerMessage').textContent='Gerätezustand bestätigt.';}
+  catch(e){pioneerState('unknown');$('pioneerMessage').textContent=e.message;}
+  finally{pioneerBusy=false;pioneerControls();}
+}
+$('pioneerOn').onclick=()=>setPioneerPower('on');
+$('pioneerOff').onclick=()=>setPioneerPower('off');
 controls();loadDevices().catch(e=>message(e.message));setInterval(refresh,2600);

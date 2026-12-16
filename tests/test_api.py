@@ -227,12 +227,106 @@ class ApiTest(unittest.TestCase):
         path=f"/api/devices/{did}/preset/1";payload={"name":"New","url":url}
         with patch("main.read_presets",return_value=old),patch("main.http") as h,patch("main.save_current_preset") as save:
             self.assertEqual(self.client.put(path,json=payload).status_code,409);h.assert_not_called();save.assert_not_called()
-        with patch("main.read_presets",return_value=old),patch("main.http",return_value="OK"),patch("main.playing_requested_stream",return_value=False),patch("main.save_current_preset") as save,patch("main.time.sleep"):
+        with patch("main.read_presets",return_value=old),patch("main.http",return_value="OK"),patch("main.playing_requested_stream",return_value=False),patch("main.start_upnp_stream"),patch("main.save_current_preset") as save,patch("main.time.sleep"):
             self.assertEqual(self.client.put(path,json=payload).status_code,502);save.assert_not_called()
         with patch("main.read_presets",return_value=old),patch("main.http",return_value="OK"),patch("main.playing_requested_stream",return_value=True),patch("main.save_current_preset") as save,patch("main.time.sleep"):
             self.assertEqual(self.client.put(path,json=payload).status_code,502);save.assert_called_once()
         self.assertEqual(main.cached_presets(did),old)
         self.assertEqual(self.client.put(f"/api/devices/{did}/preset/11",json=payload).status_code,400)
+
+    def test_preset_playback_verification_firmware_variants(self):
+        d={"ip":"192.168.1.20","port":49152}
+        url="https://radio.example/live"
+        def av(action, **kwargs):
+            return {"GetTransportInfo":{"CurrentTransportState":"PLAYING"},
+                    "GetMediaInfo":{"CurrentURI":""},
+                    "GetPositionInfo":{"TrackURI":url.encode().hex()}}[action]
+        with patch("main.status_data",return_value={"status":"play","mode":"020","uri":"https://radio.example/cover.png"}),patch("main.soap",side_effect=lambda d,s,a,**kw:av(a,**kw)):
+            self.assertTrue(main.playing_requested_stream(d,url))
+            self.assertFalse(main.playing_requested_stream(d,"https://different.example/live"))
+        with patch("main.status_data",return_value={"status":"playing","mode":"002","uri":url}),patch("main.soap") as soap:
+            self.assertTrue(main.playing_requested_stream(d,url));soap.assert_not_called()
+        with patch("main.status_data",return_value={"status":"play","mode":"40","uri":url}),patch("main.soap") as soap:
+            self.assertFalse(main.playing_requested_stream(d,url));soap.assert_not_called()
+        with patch("main.status_data",return_value={"status":"stop","mode":"20","uri":url}),patch("main.soap",return_value={"CurrentTransportState":"STOPPED"}):
+            self.assertFalse(main.playing_requested_stream(d,url))
+
+    def test_preset_falls_back_to_normal_upnp_and_waits_for_readback(self):
+        did=self.register("192.168.1.20","Kitchen","one")
+        url="https://radio.example/live"
+        old={7:{"slot":7,"name":"Old","url":"https://old.example/live","logo":None,"source":None},
+             8:{"slot":8,"name":"Other","url":None,"logo":None,"source":"Spotify"}}
+        updated={**old,7:{**old[7],"name":"New","url":url}}
+        main.cache_presets(did,old)
+        with patch("main.read_presets",side_effect=[old,old,old,OSError("busy"),updated]),patch("main.http",return_value="OK"),patch("main.playing_requested_stream",side_effect=[False]*8+[True]),patch("main.soap",return_value={}) as soap,patch("main.save_current_preset") as save,patch("main.time.sleep"):
+            r=self.client.put(f"/api/devices/{did}/preset/7",json={"name":"New","url":url})
+            self.assertEqual(r.status_code,200,r.text)
+            self.assertEqual([x.args[2] for x in soap.call_args_list],["SetAVTransportURI","Play"])
+            self.assertEqual(soap.call_args_list[0].kwargs["CurrentURI"],url)
+            self.assertEqual(save.call_args.args[1],7)
+        self.assertEqual(main.cached_presets(did),updated)
+
+    def test_preset_empty_slot_is_written_and_verified(self):
+        did=self.register("192.168.1.20","Kitchen","one")
+        url="https://radio.example/live"
+        updated={7:{"slot":7,"name":"New","url":url,"logo":None,"source":None}}
+        with patch("main.read_presets",side_effect=[{},{},updated]),patch("main.http",return_value="OK"),patch("main.playing_requested_stream",return_value=True),patch("main.save_current_preset") as save,patch("main.time.sleep"):
+            r=self.client.put(f"/api/devices/{did}/preset/7",json={"name":"New","url":url})
+            self.assertEqual(r.status_code,200,r.text)
+            self.assertEqual(save.call_args.args[1],7)
+
+    def test_preset_readback_accepts_namespaced_uppercase_and_hex_url(self):
+        url="https://radio.example/live"
+        xml=f'<KeyList xmlns="urn:test"><Key7><Name>Radio</Name><URL>{url.encode().hex()}</URL><PicUrl>https://radio.example/logo.png</PicUrl><Source>CustomStream</Source></Key7></KeyList>'
+        with patch("main.soap",return_value={"QueueContext":xml}):
+            self.assertEqual(main.read_presets({"ip":"192.168.1.20"})[7]["url"],url)
+
+    def test_power_player_is_device_specific_and_never_claims_verified(self):
+        did=self.register("192.168.1.20","Kitchen","one")
+        other=self.register("192.168.1.21","Study","two")
+        class Socket:
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def sendall(self,payload):self.payload=payload
+            def settimeout(self,t):pass
+            def recv(self,n):return b""
+        sock=Socket()
+        with patch("main.socket.create_connection",return_value=sock) as connect:
+            r=self.client.post(f"/api/devices/{did}/power",json={"action":"on"})
+            self.assertEqual(r.status_code,200);self.assertFalse(r.json()["verified"])
+            connect.assert_called_once_with(("192.168.1.20",8899),timeout=3)
+            self.assertEqual(sock.payload,main.eq_packet("MCU+POW+ON"))
+        with patch("main.socket.create_connection",side_effect=OSError):
+            self.assertEqual(self.client.post(f"/api/devices/{other}/power",json={"action":"on"}).status_code,502)
+        self.assertEqual(self.client.post(f"/api/devices/{did}/power",json={"action":"toggle"}).status_code,422)
+
+    def test_pioneer_config_and_confirmed_power(self):
+        self.assertEqual(self.client.get("/api/pioneer/status").json(),{"configured":False,"power":"unknown"})
+        self.assertEqual(self.client.put("/api/pioneer/config",json={"ip":"8.8.8.8"}).status_code,400)
+        r=self.client.put("/api/pioneer/config",json={"ip":"192.168.1.30"})
+        self.assertEqual(r.json(),{"ip":"192.168.1.30","port":8102})
+        with patch("main.pioneer_exchange",side_effect=[None,"on"]) as exchange,patch("main.time.sleep"):
+            r=self.client.post("/api/pioneer/power",json={"action":"on"})
+            self.assertEqual(r.json(),{"verified":True,"power":"on"})
+            self.assertEqual([x.args[1] for x in exchange.call_args_list],["PO","?P"])
+        with patch("main.pioneer_exchange",return_value="on"),patch("main.time.sleep"):
+            self.assertEqual(self.client.post("/api/pioneer/power",json={"action":"off"}).status_code,502)
+        with patch("main.pioneer_exchange",side_effect=OSError):
+            self.assertEqual(self.client.get("/api/pioneer/status").json()["power"],"unknown")
+
+    def test_pioneer_wire_command_and_fragmented_confirmation(self):
+        class Socket:
+            parts=iter([b"R\r\nP",b"WR0\r\n"])
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def sendall(self,payload):self.payload=payload
+            def settimeout(self,t):pass
+            def recv(self,n):return next(self.parts,b"")
+        sock=Socket()
+        with patch("main.socket.create_connection",return_value=sock) as connect:
+            self.assertEqual(main.pioneer_exchange({"ip":"192.168.1.30","port":8102},"PO"),"on")
+            self.assertEqual(sock.payload,b"PO\r\n")
+            connect.assert_called_once_with(("192.168.1.30",8102),timeout=3)
 
     def test_preset_command_framing(self):
         class Sock:
