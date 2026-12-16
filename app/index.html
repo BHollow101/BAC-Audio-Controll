@@ -13,32 +13,38 @@
 <div class="heading"><div><h1>Audio Dashboard</h1><p id="subtitle">Wähle einen Player aus.</p></div><span class="status" id="connection"><i></i>Nicht verbunden</span></div>
 <section id="setup" class="panel setup" hidden><img src="/static/bac-logo.webp" alt=""><div><h2>Deinen ersten Player einrichten</h2><p>Suche nach kompatiblen Audiogeräten im Heimnetz oder füge die IP-Adresse manuell hinzu.</p><button class="primary" id="startSetup">Player hinzufügen</button></div></section>
 <div class="columns" id="content">
+<div class="primary-column">
 <section class="panel now">
 <div class="panel-heading"><h2>Aktuelle Wiedergabe</h2><span id="state" class="pill">–</span></div>
 <div class="media"><div class="art"><img src="/static/bac-logo.webp" alt=""></div><div class="track"><p id="mode" class="muted">Audio</p><h3 id="title">Keine Wiedergabe</h3><p id="artist"></p><p id="album" class="muted"></p><div class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div></div>
 <div class="transport"><button data-action="Stop" title="Stopp" aria-label="Stopp">■</button><button data-action="Play" class="play" title="Abspielen" aria-label="Abspielen">▶</button><button data-action="Pause" title="Pause" aria-label="Pause">Ⅱ</button></div>
 <div class="volume"><button id="mute" class="secondary">Stumm</button><label for="volume">Lautstärke</label><output id="volumeText">–</output><div class="volume-control"><button type="button" class="secondary step-volume" id="volumeDown" data-volume-step="-5" aria-label="Lautstärke um 5 Prozentpunkte verringern" title="−5 Prozentpunkte" disabled>−</button><input id="volume" type="range" min="0" max="100" value="0" disabled><button type="button" class="secondary step-volume" id="volumeUp" data-volume-step="5" aria-label="Lautstärke um 5 Prozentpunkte erhöhen" title="+5 Prozentpunkte" disabled>+</button></div></div>
+<div class="player-tools"><button type="button" id="openEq" class="secondary" aria-haspopup="dialog" aria-controls="eqDialog">♫ Equalizer</button><button type="button" id="openRadio" class="secondary" aria-haspopup="dialog" aria-controls="radioDialog">◉ Internetradio</button></div>
 </section>
+<section class="panel library"><div class="panel-heading"><h2>Meine Favoriten</h2><button id="addFavorite" class="primary">＋ Favorit</button></div><div id="favorites" class="station-grid"><p class="muted">Keine Favoriten.</p></div></section>
+</div>
+<aside class="secondary-column">
 <section class="panel quick"><div class="panel-heading"><h2>Stream abspielen</h2><span class="muted">HTTP / HTTPS</span></div>
 <form id="stream"><label for="url">Stream-Adresse</label><input id="url" type="url" required placeholder="https://…"><button class="primary" type="submit">▶ Stream starten</button></form>
 <hr><h2>Geräteinformation</h2><dl><div><dt>Player</dt><dd id="infoName">–</dd></div><div><dt>Modell</dt><dd id="infoModel">–</dd></div><div><dt>IP-Adresse</dt><dd id="infoIp">–</dd></div></dl><button class="secondary" id="manage2">Geräte verwalten</button>
 </section>
+<section class="panel library"><div class="panel-heading"><h2>Gerätespeicher</h2><button id="import" class="secondary">↻ Importieren</button></div><div id="stations" class="station-grid"><p class="muted">Wähle einen Player.</p></div></section>
+</aside>
 </div>
-<section class="panel library equalizer"><div class="panel-heading"><h2>Klang &amp; Equalizer</h2><button id="eqRefresh" class="secondary">Klang prüfen</button></div>
+
+<p id="message" role="status" aria-live="polite"></p>
+</main><footer><span>BAC Audio Control</span><span>0.4.0 beta.4 · Lokales Heimnetz</span></footer>
+</div>
+<dialog id="eqDialog" class="equalizer" aria-labelledby="eqHeading"><form method="dialog" class="dialog-heading"><h2 id="eqHeading">Klang &amp; Equalizer</h2><button aria-label="Schließen" class="secondary">✕</button></form><div class="eq-actions"><button id="eqRefresh" type="button" class="secondary">↻ Klang prüfen</button></div>
 <p id="eqStatus" class="muted" aria-live="polite">Bass und Höhen am ausgewählten Player prüfen.</p>
 <div class="tone-grid">
  <div class="tone"><label for="bass">Bass</label><output id="bassValue">–</output><input id="bass" type="range" min="-5" max="5" step="1" value="0" disabled><div class="tone-label"><span>−10 dB</span><span>0</span><span>+10 dB</span></div></div>
  <div class="tone"><label for="treble">Höhen</label><output id="trebleValue">–</output><input id="treble" type="range" min="-5" max="5" step="1" value="0" disabled><div class="tone-label"><span>−10 dB</span><span>0</span><span>+10 dB</span></div></div>
-</div></section>
-<section class="panel library radio-library"><div class="panel-heading"><h2>Internetradio-Bibliothek</h2><a class="muted radio-credit" href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a></div>
+</div></dialog>
+<dialog id="radioDialog" class="radio-library" aria-labelledby="radioHeading"><form method="dialog" class="dialog-heading"><h2 id="radioHeading">Internetradio-Bibliothek</h2><button aria-label="Schließen" class="secondary">✕</button></form><a class="muted radio-credit" href="https://www.radio-browser.info/" target="_blank" rel="noopener noreferrer">Radio Browser</a>
 <form id="radioSearch" class="radio-filters"><div><label for="radioName">Sendername</label><input id="radioName" placeholder="z. B. Radio Dresden" maxlength="100"></div><div><label for="radioCountry">Land</label><select id="radioCountry"><option value="DE">Deutschland</option><option value="">Weltweit</option><option value="AT">Österreich</option><option value="CH">Schweiz</option><option value="GB">Großbritannien</option><option value="US">USA</option></select></div><div><label for="radioTag">Genre</label><input id="radioTag" placeholder="z. B. rock" maxlength="50"></div><button id="radioSubmit" class="primary">Suchen</button></form>
 <p id="radioStatus" class="muted" role="status">Suche nach einem Sender oder zeige beliebte Sender deines gewählten Landes an.</p>
-<div id="radioResults" class="station-grid"></div><button id="radioMore" class="secondary" hidden>Weitere Sender</button></section>
-<section class="panel library"><div class="panel-heading"><h2>Meine Favoriten</h2><button id="addFavorite" class="primary">＋ Favorit</button></div><div id="favorites" class="station-grid"><p class="muted">Keine Favoriten.</p></div></section>
-<section class="panel library"><div class="panel-heading"><h2>Gerätespeicher</h2><button id="import" class="secondary">↻ Importieren</button></div><div id="stations" class="station-grid"><p class="muted">Wähle einen Player.</p></div></section>
-<p id="message" role="status" aria-live="polite"></p>
-</main><footer><span>BAC Audio Control</span><span>0.4.0 beta.3 · Lokales Heimnetz</span></footer>
-</div>
+<div id="radioResults" class="station-grid"></div><button id="radioMore" class="secondary" hidden>Weitere Sender</button></dialog>
 <dialog id="devicesDialog"><form method="dialog" class="dialog-heading"><h2>Geräte verwalten</h2><button aria-label="Schließen" class="secondary">✕</button></form>
 <div id="savedDevices" class="device-list"></div><hr>
 <h3>Geräte suchen</h3><p class="muted">Suche per SSDP/UPnP. Bei Docker- oder VLAN-Einschränkungen die IP manuell eingeben.</p><button id="discover" class="primary">Heimnetz durchsuchen</button><div id="discovered" class="device-list" aria-live="polite"></div><hr>

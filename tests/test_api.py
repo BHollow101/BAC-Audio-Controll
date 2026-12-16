@@ -1,4 +1,5 @@
 import os
+from html.parser import HTMLParser
 import sqlite3
 import tempfile
 import unittest
@@ -122,6 +123,35 @@ class ApiTest(unittest.TestCase):
         with patch("main.soap",return_value={"QueueContext":"<KeyList><Key2><Name>Neu</Name><Url>http://example.org</Url></Key2></KeyList>"}):
             self.assertEqual(self.client.post(f"/api/devices/{did}/import",json={}).json()["count"],1)
         self.assertEqual(self.client.get(f"/api/devices/{did}/stations").json()[0]["slot"],2)
+
+    def test_dashboard_dialog_placement(self):
+        class LayoutParser(HTMLParser):
+            void={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
+            def __init__(self):
+                super().__init__();self.stack=[];self.ids={}
+            def handle_starttag(self,tag,attributes):
+                attrs=dict(attributes)
+                if attrs.get("id"):
+                    self.ids.setdefault(attrs["id"],[]).append((tag,attrs,tuple(self.stack)))
+                if tag not in self.void:self.stack.append((tag,attrs))
+            def handle_endtag(self,tag):
+                for i in range(len(self.stack)-1,-1,-1):
+                    if self.stack[i][0]==tag:
+                        del self.stack[i:];break
+        html=self.client.get("/").text
+        layout=LayoutParser();layout.feed(html)
+        self.assertTrue(all(len(v)==1 for v in layout.ids.values()))
+        def inside(element,ancestor):
+            return any(attrs.get("id")==ancestor for _,attrs in layout.ids[element][0][2])
+        self.assertTrue(inside("bass","eqDialog"))
+        self.assertTrue(inside("treble","eqDialog"))
+        self.assertTrue(inside("radioSearch","radioDialog"))
+        self.assertTrue(inside("radioResults","radioDialog"))
+        for element,dialog in (("openEq","eqDialog"),("openRadio","radioDialog")):
+            self.assertEqual(layout.ids[element][0][1].get("aria-controls"),dialog)
+            self.assertFalse(inside(element,dialog))
+        self.assertIn("primary-column",[attrs.get("class") for _,attrs in layout.ids["favorites"][0][2]])
+        self.assertIn("primary-column",[attrs.get("class") for _,attrs in layout.ids["volume"][0][2]])
 
     def test_health_assets(self):
         self.assertEqual(self.client.get("/health").json()["version"],main.VERSION)

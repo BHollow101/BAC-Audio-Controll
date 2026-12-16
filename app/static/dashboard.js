@@ -16,7 +16,7 @@ function current(){return devices.find(d=>d.id===active);}
 function controls(){
   const enabled=!!active&&online&&!busy;
   document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
-  vol.disabled=!enabled;$('eqRefresh').disabled=!active||eqBusy;for(const band of ['bass','treble'])$(band).disabled=!enabled||!eqReady||eqBusy;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
+  vol.disabled=!enabled;$('eqRefresh').disabled=!active||eqBusy;$('openEq').disabled=!active;for(const band of ['bass','treble'])$(band).disabled=!enabled||!eqReady||eqBusy;$('volumeDown').disabled=!enabled||Number(vol.value)<=0;$('volumeUp').disabled=!enabled||Number(vol.value)>=100;$('addFavorite').disabled=!active||busy;
 }
 function resetStatus(){
   online=false;muted=false;drag=false;$('connection').classList.remove('online');
@@ -140,6 +140,8 @@ async function setTone(band,value){
   finally{eqBusy=false;controls();}
 }
 $('eqRefresh').onclick=loadEq;
+$('openEq').onclick=()=>{if(!active)return;$('eqDialog').showModal();loadEq();};
+$('openRadio').onclick=()=>{if(!$('radioDialog').open)$('radioDialog').showModal();};
 for(const band of ['bass','treble']){
   $(band).oninput=()=>setToneDisplay(band,Number($(band).value));
   $(band).onchange=()=>setTone(band,Number($(band).value));
@@ -147,17 +149,18 @@ for(const band of ['bass','treble']){
 
 function catalogCard(s){
   const card=node('article','','station'),play=btn('',async()=>{
-    if(!active){message('Bitte zuerst einen Player auswählen.');return;}
+    if(!active){$('radioStatus').textContent='Bitte zuerst einen Player auswählen.';return;}
     const id=active;
     if(await action('stream',{url:s.url},id)){
       api('radio/click/'+encodeURIComponent(s.id),'POST',{}).catch(()=>{});
-    }
+      if($('radioDialog').open)$('radioDialog').close();
+    }else if($('radioDialog').open){$('radioStatus').textContent=$('message').textContent||'Wiedergabe nicht gestartet.';}
   },'');
   const description=[s.country,s.codec,s.bitrate>0?s.bitrate+' kbps':''].filter(Boolean).join(' · ');
   play.append(logoTile(s),node('strong',s.name),node('small',description||'Internetradio'));card.append(play);
   if(s.tags)card.append(node('small',s.tags));
   const actions=node('div','','station-actions');
-  actions.append(btn('＋ Favorit',()=>{if(!active){message('Bitte zuerst einen Player auswählen.');return;}openFavorite({name:s.name,url:s.url,logo:s.logo},active);}));
+  actions.append(btn('＋ Favorit',()=>{if(!active){$('radioStatus').textContent='Bitte zuerst einen Player auswählen.';return;}openFavorite({name:s.name,url:s.url,logo:s.logo},active);}));
   card.append(actions);return card;
 }
 async function searchRadio(more=false){
