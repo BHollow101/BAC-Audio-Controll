@@ -1,5 +1,5 @@
 services:
-  benicke-audio:
+  bac-audio-controll:
     image: "ghcr.io/bhollow101/bac-audio-controll:${BAC_IMAGE_TAG:-beta}"
     pull_policy: always
     container_name: ${BAC_CONTAINER_NAME:-bac-audio-controll}
