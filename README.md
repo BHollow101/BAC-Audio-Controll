@@ -1,4 +1,4 @@
-# BAC Audio Control – 0.5.0 beta.1
+# BAC Audio Control – 0.5.0 beta.2
 
 Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
 
@@ -86,3 +86,5 @@ Container mit der passenden Compose-Datei stoppen. Den Ordner `data` und `.env` 
 ### Wiedergabequellen
 
 Der Button **Quellen** zeigt Netzwerk, Internetradio und vom Player über `getStatusEx.plm_support` gemeldete externe Eingänge. Der Wechsel wird erst nach Rückmeldung des Players als aktiv angezeigt. Apple Music via AirPlay und Spotify Connect werden vorerst über die jeweilige externe App gestartet; BAC erkennt die laufende Quelle, bietet aber keine eigene Dienstanmeldung oder Musiksuche. Bei fehlender Eingangsmaske werden keine nicht bestätigten Hardware-Eingänge angeboten.
+
+Favoriten-Kacheln zeigen nur Senderlogo und -name; über **⋮**, langes Drücken oder Rechtsklick erreicht man Bearbeiten/Umbenennen und Löschen. Ein kurzer Klick startet die Wiedergabe.

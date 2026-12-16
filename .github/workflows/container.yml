@@ -31,6 +31,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify dashboard JavaScript
+        run: |
+          node --check app/static/dashboard.js
+          node --test tests/test_favorites_ui.cjs
+
       - name: Build image
         run: |
           docker build \

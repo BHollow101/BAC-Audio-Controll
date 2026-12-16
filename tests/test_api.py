@@ -232,6 +232,8 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(layout.ids[element][0][1].get("aria-controls"),dialog)
             self.assertFalse(inside(element,dialog))
         self.assertTrue(inside("sourceOptions","sourcesDialog"))
+        self.assertTrue(inside("favoriteMenuEdit","favoriteMenu"))
+        self.assertTrue(inside("favoriteMenuDelete","favoriteMenu"))
         self.assertIn("secondary-column",[attrs.get("class") for _,attrs in layout.ids["favorites"][0][2]])
         self.assertTrue(inside("stream","radioDialog"))
         self.assertTrue(inside("url","radioDialog"))
