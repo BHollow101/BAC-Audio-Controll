@@ -1,0 +1,63 @@
+name: Build BAC container
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'tests/**'
+      - 'Dockerfile'
+      - 'requirements*.txt'
+      - '.github/workflows/container.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: bac-container-main
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/bhollow101/bac-audio-controll
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$IMAGE:sha-${GITHUB_SHA:0:12}" .
+
+      - name: Verify container and run API tests
+        run: |
+          docker run --rm \
+            -v "$PWD/tests:/tests:ro" \
+            -v "$PWD/requirements-dev.txt:/requirements-dev.txt:ro" \
+            --entrypoint sh "$IMAGE:sha-${GITHUB_SHA:0:12}" \
+            -c 'pip install --no-cache-dir -r /requirements-dev.txt && PYTHONPATH=/app python -m unittest discover -s /tests -v'
+          docker run --rm --entrypoint python "$IMAGE:sha-${GITHUB_SHA:0:12}" -c 'from main import VERSION; print(VERSION)'
+
+      - name: Sign in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Publish image
+        run: |
+          docker tag "$IMAGE:sha-${GITHUB_SHA:0:12}" "$IMAGE:beta"
+          docker push "$IMAGE:sha-${GITHUB_SHA:0:12}"
+          docker push "$IMAGE:beta"
+
+      - name: Sign out
+        if: always()
+        run: docker logout ghcr.io
