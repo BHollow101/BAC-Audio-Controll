@@ -381,6 +381,8 @@ function pioneerControls(){
   $('pioneerRefresh').disabled=pioneerBusy||pioneerPolling;
   const missing=p.power==='on'?['volume','muted','input','mode','tone'].filter(k=>p[k]==null):[];
   $('pioneerState').textContent=({on:'Eingeschaltet',off:'Standby'})[p.power]||'Status unbekannt – Power drücken, um Einschalten zu versuchen.';
+  if(p.connection==='unreachable')$('pioneerState').textContent='Netzwerk nicht erreichbar · Power-Zustand unbekannt. Network Standby prüfen.';
+  if(p.connection==='no_response')$('pioneerState').textContent='TCP erreichbar, aber keine Power-Rückmeldung.';
   if(missing.length)$('pioneerState').textContent+=' · Nicht gemeldet: '+missing.map(k=>({volume:'Lautstärke',muted:'Stumm',input:'Eingang',mode:'Hörmodus',tone:'Klangregelung'})[k]).join(', ');
   $('pioneerVolume').disabled=!on||!Number.isInteger(p.volume);
   $('pioneerVolumeDown').disabled=!on||!Number.isInteger(p.volume)||p.volume===0;

@@ -316,6 +316,19 @@ class ApiTest(unittest.TestCase):
         with patch("main.pioneer_exchange",side_effect=OSError):
             self.assertEqual(self.client.get("/api/pioneer/status").json()["power"],"unknown")
 
+    def test_pioneer_distinguishes_unreachable_from_unconfirmed(self):
+        self.client.put("/api/pioneer/config",json={"ip":"192.168.1.30"})
+        with patch("main.socket.create_connection",side_effect=OSError(113,"No route to host")),patch("main.time.sleep"):
+            r=self.client.get("/api/pioneer/status").json()
+            self.assertEqual(r,{"configured":True,"power":"unknown","connection":"unreachable"})
+            r=self.client.post("/api/pioneer/power",json={"action":"on"})
+            self.assertEqual(r.status_code,502)
+            self.assertIn("per TCP nicht erreichbar",r.json()["detail"])
+        with patch("main.pioneer_exchange",return_value=None):
+            r=self.client.get("/api/pioneer/status").json()
+            self.assertEqual(r["connection"],"no_response")
+            self.assertEqual(r["power"],"unknown")
+
     def test_pioneer_status_and_controls(self):
         self.client.put("/api/pioneer/config",json={"ip":"192.168.1.30"})
         replies={"?P":"0","?V":"091","?M":"1","?F":"25","?S":"0006","?TO":"1","?BA":"04","?TR":"09"}
@@ -337,7 +350,7 @@ class ApiTest(unittest.TestCase):
                     self.assertEqual([x.args[1] for x in wire.call_args_list][-2:],[command,query])
         with patch("main.pioneer_value",return_value="1") as wire:
             r=self.client.get("/api/pioneer/status")
-            self.assertEqual(r.json(),{"configured":True,"power":"off"})
+            self.assertEqual(r.json(),{"configured":True,"power":"off","connection":"reachable"})
             self.assertEqual(wire.call_count,1)
             r=self.client.post("/api/pioneer/control",json={"action":"volume","value":90})
             self.assertEqual(r.status_code,409)
@@ -368,7 +381,7 @@ class ApiTest(unittest.TestCase):
         sock=Sock()
         with patch("main.socket.create_connection",return_value=sock):
             self.assertEqual(main.pioneer_read({"ip":"192.168.1.30","port":8102},"volume"),85)
-            self.assertEqual(sock.payload,b"?V\r\n")
+            self.assertEqual(sock.payload,b"?V\r")
 
     def test_pioneer_status_reuses_one_connection_and_ignores_noise(self):
         self.client.put("/api/pioneer/config",json={"ip":"192.168.1.30"})
@@ -378,18 +391,18 @@ class ApiTest(unittest.TestCase):
             def settimeout(self,t):pass
             def sendall(self,payload):
                 self.sent.append(payload)
-                replies={b"?P":b"PWR0",b"?V":b"VOL085",b"?M":b"MUT1",
-                         b"?F":b"FN25",b"?S":b"SR0006",b"?TO":b"TO1",b"?BA":b"BA06",b"?TR":b"TR06"}
+                replies={b"?P":b"PWR0",b"?V":b"VOL082",b"?M":b"MUT1",
+                         b"?F":b"FN05",b"?S":b"SR0006",b"?TO":b"TO1",b"?BA":b"BA06",b"?TR":b"TR06"}
                 raw=replies[payload.strip()]
                 self.parts=[b"E02\r\n"+raw[:2],raw[2:]+b"\r\n"]
             def recv(self,n):return self.parts.pop(0) if self.parts else b""
         sock=Sock()
         with patch("main.socket.create_connection",return_value=sock) as connect,patch("main.time.sleep"):
             r=self.client.get("/api/pioneer/status")
-        self.assertEqual(r.json()["volume"],85)
-        self.assertEqual(r.json()["input"],"25")
+        self.assertEqual(r.json()["volume"],82)
+        self.assertEqual(r.json()["input"],"05")
         self.assertEqual(r.json()["bass"],0)
-        self.assertEqual(len(sock.sent),8)
+        self.assertEqual(sock.sent,[b"?P\r",b"?V\r",b"?M\r",b"?F\r",b"?S\r",b"?TO\r",b"?BA\r",b"?TR\r"])
         connect.assert_called_once()
         self.assertTrue(sock.closed)
 
@@ -412,8 +425,8 @@ class ApiTest(unittest.TestCase):
         sock=Socket()
         with patch("main.socket.create_connection",return_value=sock) as connect:
             self.assertEqual(main.pioneer_exchange({"ip":"192.168.1.30","port":8102},"PO"),"on")
-            self.assertEqual(sock.payload,b"PO\r\n")
-            connect.assert_called_once_with(("192.168.1.30",8102),timeout=3)
+            self.assertEqual(sock.payload,b"PO\r")
+            connect.assert_called_once_with(("192.168.1.30",8102),timeout=5)
 
     def test_preset_command_framing(self):
         class Sock:

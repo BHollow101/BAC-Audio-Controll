@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.7"
+VERSION = "0.5.0-beta.8"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -564,6 +564,8 @@ class PioneerSession:
         self.d=d
         self.sock=None
         self.last_command=0.0
+        self.connected=False
+        self.sent_commands=[]
         self.buffer=b""
 
     def close(self):
@@ -575,13 +577,15 @@ class PioneerSession:
     def query(self,command,pattern,timeout):
         try:
             if self.sock is None:
-                self.sock=socket.create_connection((local_ip(self.d["ip"]),self.d["port"]),timeout=3)
-                # The older receiver needs a little time to accept commands after connect.
-                time.sleep(0.15)
-            gap=0.20-(time.monotonic()-self.last_command)
+                self.sock=socket.create_connection((local_ip(self.d["ip"]),self.d["port"]),timeout=5)
+                self.connected=True
+                # Match the successful VSX-921 hardware test.
+                time.sleep(1)
+            gap=0.5-(time.monotonic()-self.last_command)
             if gap>0: time.sleep(gap)
             self.sock.settimeout(timeout)
-            self.sock.sendall((command+"\r\n").encode("ascii"))
+            self.sock.sendall((command+"\r").encode("ascii"))
+            self.sent_commands.append(command)
             self.last_command=time.monotonic()
             deadline=self.last_command+timeout
             while time.monotonic()<deadline and len(self.buffer)<16384:
@@ -606,6 +610,9 @@ class PioneerSession:
         except OSError:
             self.close()
             raise
+        finally:
+            # Pace the next command from the end of the previous response.
+            self.last_command=time.monotonic()
 
 def pioneer_value(d,command,pattern,timeout=3):
     session=d.get("_pioneer_session")
@@ -649,7 +656,7 @@ def pioneer_call(d,fn):
 
 def pioneer_read(d,field,command=None):
     query,pattern=PIONEER_FIELDS[field]
-    try: raw=pioneer_value(d,command or query,pattern,timeout=2)
+    try: raw=pioneer_value(d,command or query,pattern,timeout=3)
     except OSError: return None
     if raw is None and command is None and field in ("volume","muted","input","mode"):
         # Recover core properties if the receiver closed or stopped answering
@@ -657,7 +664,7 @@ def pioneer_read(d,field,command=None):
         session=d.get("_pioneer_session")
         if session is not None:
             session.close()
-            try: raw=pioneer_value(d,query,pattern,timeout=2)
+            try: raw=pioneer_value(d,query,pattern,timeout=3)
             except OSError: pass
     if raw is None: return None
     if field=="volume": return int(raw) if int(raw)<=185 else None
@@ -667,15 +674,16 @@ def pioneer_read(d,field,command=None):
     return raw
 
 def pioneer_details(d):
-    try: state=pioneer_exchange(d,"?P")
-    except OSError: state=None
-    if state is None:
-        # A first query immediately after a TCP connection may be lost.
+    failed=0
+    state=None
+    for _ in range(2):
+        try: state=pioneer_exchange(d,"?P")
+        except OSError: failed+=1
+        if state is not None: break
         session=d.get("_pioneer_session")
         if session is not None: session.close()
-        try: state=pioneer_exchange(d,"?P")
-        except OSError: state=None
-    result={"configured":True,"power":state or "unknown"}
+    connection="reachable" if state else ("unreachable" if failed==2 and not d["_pioneer_session"].connected else "no_response")
+    result={"configured":True,"power":state or "unknown","connection":connection}
     if state=="on":
         for field in PIONEER_FIELDS:
             result[field]=pioneer_read(d,field)
@@ -743,7 +751,12 @@ def pioneer_power(body:PowerSelection):
                 try: state=pioneer_exchange(d,"?P")
                 except OSError: continue
                 if state==target: return {"verified":True,"power":state}
-        raise HTTPException(502,"Pioneer bestätigt den Power-Zustand nicht. Network Standby und Netzwerkverbindung prüfen.")
+        session=d["_pioneer_session"]
+        if not session.connected:
+            raise HTTPException(502,"Pioneer per TCP nicht erreichbar. Zum Einschalten über BAC muss der Receiver auch im Standby im Netzwerk erreichbar sein. Network Standby prüfen.")
+        if target=="off" and "PF" in session.sent_commands:
+            raise HTTPException(502,"Ausschaltbefehl gesendet, aber der Power-Zustand wurde nicht bestätigt. Der Receiver ist möglicherweise bereits im Standby.")
+        raise HTTPException(502,"Pioneer ist per TCP erreichbar, bestätigt aber den Power-Zustand nicht.")
     return pioneer_call(d,run)
 
 @app.get("/api/devices/{did}/status")

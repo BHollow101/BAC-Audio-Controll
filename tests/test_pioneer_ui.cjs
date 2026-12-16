@@ -41,3 +41,12 @@ test('Unknown power sends explicit ON; tone and volume use confirmed values',asy
   await get('pioneerTone').onclick();
   assert.equal(get('pioneerBass').disabled,false);
 });
+test('Unreachable standby does not falsely display OFF',async()=>{
+  const {ctx,get,calls}=setup({power:'unknown',connection:'unreachable'});
+  await ctx.refreshPioneer();
+  assert.equal(get('pioneerPower').textContent,'⏻ —');
+  assert.match(get('pioneerState').textContent,/Netzwerk nicht erreichbar/);
+  assert.equal(get('pioneerVolume').disabled,true);
+  await get('pioneerPower').onclick();
+  assert.equal(calls.find(x=>x[0]==='pioneer/power')[2].action,'on');
+});
