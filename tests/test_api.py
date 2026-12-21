@@ -495,7 +495,19 @@ class ApiTest(unittest.TestCase):
 
     def test_health_assets(self):
         self.assertEqual(self.client.get("/health").json()["version"],main.VERSION)
-        for path in ("/","/static/bac-logo.webp","/static/dashboard.js","/static/style.css"):
+        for path in ("/","/static/bac-logo.webp","/static/bac-icon.png","/static/dashboard.js","/static/style.css"):
             self.assertEqual(self.client.get(path).status_code,200)
+
+    def test_brand_assets(self):
+        webp = self.client.get("/static/bac-logo.webp")
+        png = self.client.get("/static/bac-icon.png")
+        self.assertEqual(webp.headers["content-type"], "image/webp")
+        self.assertEqual(webp.content[8:12], b"WEBP")
+        self.assertEqual(png.headers["content-type"], "image/png")
+        self.assertEqual(png.content[:8], b"\x89PNG\r\n\x1a\n")
+        page = self.client.get("/").text
+        self.assertEqual(page.count(f"/static/bac-logo.webp?v={main.VERSION}"), 4)
+        self.assertIn(f"/static/bac-icon.png?v={main.VERSION}", page)
+        self.assertIn(f"/static/bac-logo.webp?v={main.VERSION}", self.client.get("/static/dashboard.js").text)
 
 if __name__=="__main__":unittest.main()

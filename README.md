@@ -1,8 +1,14 @@
-# BAC Audio Control – 0.5.0 beta.8
+# BAC Audio Control – 0.5.0 beta.9
 
 Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player und Pioneer AV-Receiver. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
 
 **Beta:** Geräteerkennung und UPnP-Steuerung sind noch nicht an realer Hardware geprüft. Kein Login; ausschließlich in vertrauenswürdigen, per Firewall geschützten Heimnetzen betreiben. Nicht öffentlich über Router/Zoraxy freigeben. Andere UPnP-Geräte werden nicht automatisch als kompatibel angenommen; die Erkennung prüft die Arylic-/Linkplay-Statusschnittstelle. Die Verfügbarkeit einzelner UPnP-Befehle hängt von Gerät und Firmware ab.
+
+## BAC-Icon (beta.9)
+
+Das überarbeitete BAC-Logo mit Receiver, Soundwaves und Schriftzug Audio Control hat einen transparenten Außenbereich für helle und dunkle Hintergründe. Es wird in der Kopfzeile, der Einrichtung, als Standard-Cover und als Browser-Favicon verwendet. Für iOS ist zusätzlich ein Touch-Icon verfügbar.
+
+Für Homarr oder andere Dashboards steht das Logo weiterhin unter `http://<NAS-IP>:8095/static/bac-logo.webp` zur Verfügung. Bei einem zwischengespeicherten älteren Logo die Adresse um `?v=0.5.0-beta.9` ergänzen.
 
 ## Installation auf UGREEN/Linux
 

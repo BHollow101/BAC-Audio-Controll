@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null,commandRevision=0,eqReady=false,eqBusy=false,radioQuery=null,radioOffset=0,radioBusy=false;
 const vol=$('volume');
-const defaultArtwork='/static/bac-logo.webp';
+const defaultArtwork='/static/bac-logo.webp?v=0.5.0-beta.9';
 let artworkURL='',currentSource='',sourceRequest=0,favoriteMenuTarget=null,presetTarget=null,loadedFavorites=[];
 function cleanMeta(value){
   const t=String(value??'').trim();
