@@ -2,39 +2,39 @@
 <html lang="de" data-environment="prod">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BAC Audio Control</title><link rel="icon" type="image/webp" href="/static/bac-logo.webp?v=0.5.0-beta.10"><link rel="apple-touch-icon" sizes="180x180" href="/static/bac-icon.png?v=0.5.0-beta.10">
-<link rel="stylesheet" href="/static/style.css?v=0.5.0-beta.10"><script defer src="/static/dashboard.js?v=0.5.0-beta.10"></script>
+<title>BAC Audio Control</title><link rel="icon" type="image/webp" href="/static/bac-logo.webp?v=0.5.0-beta.11"><link rel="apple-touch-icon" sizes="180x180" href="/static/bac-icon.png?v=0.5.0-beta.11">
+<link rel="stylesheet" href="/static/style.css?v=0.5.0-beta.11"><script defer src="/static/dashboard.js?v=0.5.0-beta.11"></script>
 </head>
 <body>
 <div class="shell">
-<header class="topbar"><a class="brand" href="/"><img src="/static/bac-logo.webp?v=0.5.0-beta.10" alt="BAC Audio Control Logo"><span><strong>BAC</strong><small>Audio Control</small></span><!--SANDBOX_LABEL--></a>
-<div class="device-picker"><label for="device">Aktiver Player</label><select id="device" aria-label="Aktiver Player"><option value="">Kein Player eingerichtet</option></select><button id="manage" class="secondary" aria-label="Geräte verwalten">Geräte</button></div></header>
+<header class="topbar"><a class="brand" href="/"><img src="/static/bac-logo.webp?v=0.5.0-beta.11" alt="BAC Audio Control Logo"><span><strong>BAC</strong><small>Audio Control</small></span><!--SANDBOX_LABEL--></a>
+<div class="device-picker"><label for="device">Gerät</label><select id="device" aria-label="Aktives Audiogerät"><option value="">Kein Gerät eingerichtet</option></select><button id="manage" class="secondary" aria-label="Geräte verwalten">Geräte</button></div></header>
 <main>
-<nav class="receiver-nav" aria-label="Geräteseiten"><button id="playerPage" class="secondary" type="button" aria-pressed="true">Audio-Player</button><button id="pioneerPage" class="secondary" type="button" aria-pressed="false">Pioneer AV-Receiver</button></nav>
+
 <section id="playerView">
-<div class="heading"><div><h1>Audio Dashboard</h1><p id="subtitle">Wähle einen Player aus.</p></div><span class="status" id="connection"><i></i>Nicht verbunden</span></div>
-<section id="setup" class="panel setup" hidden><img src="/static/bac-logo.webp?v=0.5.0-beta.10" alt=""><div><h2>Deinen ersten Player einrichten</h2><p>Suche nach kompatiblen Audiogeräten im Heimnetz oder füge die IP-Adresse manuell hinzu.</p><button class="primary" id="startSetup">Player hinzufügen</button></div></section>
+<div class="heading compact-heading"><span class="status" id="connection" role="status"><i></i>Nicht verbunden</span></div>
+<section id="setup" class="panel setup" hidden><img src="/static/bac-logo.webp?v=0.5.0-beta.11" alt=""><div><h2>Deinen ersten Player einrichten</h2><p>Suche nach kompatiblen Audiogeräten im Heimnetz oder füge die IP-Adresse manuell hinzu.</p><button class="primary" id="startSetup">Player hinzufügen</button></div></section>
 <div class="columns" id="content">
 <div class="primary-column">
 <section class="panel now">
 <div class="panel-heading"><h2>Aktuelle Wiedergabe</h2><span id="state" class="pill">–</span></div>
-<div class="media"><div class="art"><img id="nowArt" src="/static/bac-logo.webp?v=0.5.0-beta.10" alt="BAC Audio Control" referrerpolicy="no-referrer"></div><div class="track"><p id="mode" class="muted">Audio</p><h3 id="title">Keine Wiedergabe</h3><p id="artist"></p><p id="album" class="muted"></p><div id="playbackWave" class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div></div>
+<div class="media"><div class="art"><img id="nowArt" src="/static/bac-logo.webp?v=0.5.0-beta.11" alt="BAC Audio Control" referrerpolicy="no-referrer"></div><div class="track"><p id="mode" class="muted">Audio</p><h3 id="title">Keine Wiedergabe</h3><p id="artist"></p><p id="album" class="muted"></p><div id="playbackWave" class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div></div>
 <div class="transport"><button data-action="Stop" title="Stopp" aria-label="Stopp">■</button><button data-action="Play" class="play" title="Abspielen" aria-label="Abspielen">▶</button><button data-action="Pause" title="Pause" aria-label="Pause">Ⅱ</button></div>
-<div class="volume"><button id="mute" class="secondary">Stumm</button><label for="volume">Lautstärke</label><output id="volumeText">–</output><div class="volume-control"><button type="button" class="secondary step-volume" id="volumeDown" data-volume-step="-5" aria-label="Lautstärke um 5 Prozentpunkte verringern" title="−5 Prozentpunkte" disabled>−</button><input id="volume" type="range" min="0" max="100" value="0" disabled><button type="button" class="secondary step-volume" id="volumeUp" data-volume-step="5" aria-label="Lautstärke um 5 Prozentpunkte erhöhen" title="+5 Prozentpunkte" disabled>+</button></div></div>
+<div class="volume"><button id="mute" class="secondary">Stumm</button><label for="volume">Lautstärke</label><output id="volumeText">–</output><div class="volume-control"><button type="button" class="secondary step-volume" id="volumeDown" data-volume-step="-2" aria-label="Lautstärke um 2 Prozentpunkte verringern" title="−2 Prozentpunkte" disabled>−</button><input id="volume" type="range" min="0" max="100" value="0" disabled><button type="button" class="secondary step-volume" id="volumeUp" data-volume-step="2" aria-label="Lautstärke um 2 Prozentpunkte erhöhen" title="+2 Prozentpunkte" disabled>+</button></div></div>
 <div class="player-tools"><button type="button" id="openSources" class="secondary" aria-haspopup="dialog" aria-controls="sourcesDialog">⇄ Quellen</button><button type="button" id="openEq" class="secondary" aria-haspopup="dialog" aria-controls="eqDialog">♫ Equalizer</button><button type="button" id="openRadio" class="secondary" aria-haspopup="dialog" aria-controls="radioDialog">◉ Internetradio</button></div>
 </section>
 
 </div>
 <aside class="secondary-column">
 <section class="panel library"><div class="panel-heading"><h2>Meine Favoriten</h2><button id="addFavorite" class="primary">＋ Favorit</button></div><div id="favorites" class="station-grid"><p class="muted">Keine Favoriten.</p></div></section>
-<section class="panel library"><div class="panel-heading"><h2>Gerätespeicher</h2><button id="import" class="secondary">↻ Einlesen</button></div><p class="muted preset-note">10 Plätze · zuletzt eingelesener Gerätespeicher</p><div id="stations" class="station-grid"><p class="muted">Wähle einen Player.</p></div></section>
+<details id="devicePresets" class="panel library preset-library"><summary><h2>Gerätespeicher</h2><span class="muted preset-count">10 Plätze</span></summary><div class="preset-content"><div class="panel-heading"><p class="muted preset-note">Zuletzt eingelesener Gerätespeicher</p><button id="import" class="secondary">↻ Einlesen</button></div><div id="stations" class="station-grid"><p class="muted">Wähle einen Player.</p></div></div></details>
 </aside>
 </div>
 
 <p id="message" role="status" aria-live="polite"></p>
 </section>
 <section id="pioneerView" hidden>
-<div class="heading"><div><h1>Pioneer AV-Receiver</h1><p>Netzwerksteuerung · Hauptzone</p></div><div class="pioneer-header-actions"><button id="pioneerPower" class="secondary pioneer-power" type="button" disabled aria-label="Power: unbekannt">⏻ —</button><button id="pioneerRefresh" class="secondary" type="button">↻ Status</button></div></div>
+<div class="heading"><div><h1 id="pioneerHeading">Pioneer AV-Receiver</h1><p>Netzwerksteuerung · Hauptzone</p></div><div class="pioneer-header-actions"><button id="pioneerPower" class="secondary pioneer-power" type="button" disabled aria-label="Power: unbekannt">⏻ —</button><button id="pioneerRefresh" class="secondary" type="button">↻ Status</button></div></div>
 <div class="pioneer-grid">
 <section class="panel"><div class="panel-heading"><h2>Lautstärke</h2><output id="pioneerVolumeText">–</output></div>
 <div class="pioneer-volume"><button id="pioneerVolumeDown" class="secondary" type="button" disabled aria-label="Leiser">−</button><input id="pioneerVolume" type="range" min="0" max="161" value="0" disabled aria-label="Pioneer Lautstärke"><button id="pioneerVolumeUp" class="secondary" type="button" disabled aria-label="Lauter">+</button></div>
@@ -46,11 +46,11 @@
 <div class="tone-grid"><div class="tone"><label for="pioneerBass">Bass</label><output id="pioneerBassText">–</output><input id="pioneerBass" type="range" min="-6" max="6" step="1" value="0" disabled></div><div class="tone"><label for="pioneerTreble">Höhen</label><output id="pioneerTrebleText">–</output><input id="pioneerTreble" type="range" min="-6" max="6" step="1" value="0" disabled></div></div></div>
 <p class="muted preset-note">Bass und Höhen nur bei aktiver Klangregelung und kompatiblem Hörmodus.</p></section>
 <section class="panel"><h2>Verbindung</h2><p id="pioneerState" class="muted">Nicht bestätigt</p>
-<details id="pioneerSettings"><summary>Verbindung konfigurieren</summary><form id="pioneerForm"><div class="form-grid"><div><label for="pioneerIp">IPv4-Adresse</label><input id="pioneerIp" placeholder="192.168.1.20" required></div><div><label for="pioneerPort">TCP-Port</label><input id="pioneerPort" type="number" value="8102" min="1" max="65535" required></div></div><button class="secondary" type="submit">Speichern</button></form></details>
+<button id="pioneerManage" class="secondary" type="button">Gerät konfigurieren</button>
 <p class="muted preset-note">Network Standby muss am Receiver aktiviert sein, damit Einschalten über LAN möglich ist.</p></section>
 </div><p id="pioneerMessage" role="status" aria-live="polite"></p>
 </section>
-</main><footer><span>BAC Audio Control</span><span>0.5.0 beta.10 · Lokales Heimnetz</span></footer>
+</main><footer><span>BAC Audio Control</span><span>0.5.0 beta.11 · Lokales Heimnetz</span></footer>
 </div>
 <dialog id="sourcesDialog" class="source-dialog" aria-labelledby="sourcesHeading"><form method="dialog" class="dialog-heading"><h2 id="sourcesHeading">Wiedergabequellen</h2><button aria-label="Schließen" class="secondary">✕</button></form>
 <p class="muted" id="sourcePlayer"></p><p id="sourceStatus" role="status" aria-live="polite"></p>
@@ -67,10 +67,10 @@
 <p id="radioStatus" class="muted" role="status">Suche nach einem Sender oder zeige beliebte Sender deines gewählten Landes an.</p>
 <div id="radioResults" class="station-grid"></div><button id="radioMore" class="secondary" hidden>Weitere Sender</button></dialog>
 <dialog id="devicesDialog" aria-labelledby="devicesHeading"><form method="dialog" class="dialog-heading"><h2 id="devicesHeading">Geräte verwalten</h2><button aria-label="Schließen" class="secondary">✕</button></form>
-<section class="device-info" aria-labelledby="infoHeading"><div class="panel-heading"><h3 id="infoHeading">Aktiver Player</h3><span id="infoStatus" class="pill">Nicht verbunden</span></div><dl><div><dt>Name</dt><dd id="infoName">–</dd></div><div><dt>Modell</dt><dd id="infoModel">–</dd></div><div><dt>IP-Adresse</dt><dd id="infoIp">–</dd></div><div><dt>UPnP-Port</dt><dd id="infoPort">–</dd></div></dl></section>
+<section class="device-info" aria-labelledby="infoHeading"><div class="panel-heading"><h3 id="infoHeading">Aktives Gerät</h3><span id="infoStatus" class="pill">Nicht verbunden</span></div><dl><div><dt>Name</dt><dd id="infoName">–</dd></div><div><dt>Modell</dt><dd id="infoModel">–</dd></div><div><dt>IP-Adresse</dt><dd id="infoIp">–</dd></div><div><dt id="infoPortLabel">UPnP-Port</dt><dd id="infoPort">–</dd></div></dl></section>
 <h3>Gespeicherte Geräte</h3><div id="savedDevices" class="device-list"></div><hr>
 <h3>Geräte suchen</h3><p class="muted">Suche per SSDP/UPnP. Bei Docker- oder VLAN-Einschränkungen die IP manuell eingeben.</p><button id="discover" class="primary">Heimnetz durchsuchen</button><div id="discovered" class="device-list" aria-live="polite"></div><hr>
-<h3>Manuell hinzufügen</h3><form id="manual"><div class="form-grid"><div><label for="ip">IPv4-Adresse</label><input id="ip" required placeholder="192.168.1.20" inputmode="decimal"></div><div><label for="port">UPnP-Port</label><input id="port" type="number" min="1" max="65535" value="49152" required></div></div><label for="customName">Gerätename (optional)</label><input id="customName" placeholder="z. B. Küche"><div class="form-actions"><button type="button" class="secondary" id="test">Verbindung testen</button><button class="primary" type="submit">Speichern</button></div></form><p id="deviceMessage" role="status" aria-live="polite"></p>
+<h3>Audio-Player (Arylic / Linkplay) hinzufügen</h3><form id="manual"><div class="form-grid"><div><label for="ip">IPv4-Adresse</label><input id="ip" required placeholder="192.168.1.20" inputmode="decimal"></div><div><label for="port">UPnP-Port</label><input id="port" type="number" min="1" max="65535" value="49152" required></div></div><label for="customName">Gerätename (optional)</label><input id="customName" placeholder="z. B. Küche"><div class="form-actions"><button type="button" class="secondary" id="test">Verbindung testen</button><button class="primary" type="submit">Speichern</button></div></form><hr><h3 id="pioneerSettingsHeading">Pioneer AV-Receiver</h3><form id="pioneerForm"><label for="pioneerName">Gerätename</label><input id="pioneerName" maxlength="80" placeholder="Pioneer VSX-921"><div class="form-grid"><div><label for="pioneerIp">IPv4-Adresse</label><input id="pioneerIp" placeholder="192.168.1.20" required></div><div><label for="pioneerPort">TCP-Port</label><input id="pioneerPort" type="number" value="8102" min="1" max="65535" required></div></div><button id="pioneerSave" class="primary" type="submit">Pioneer speichern</button></form><p id="deviceMessage" role="status" aria-live="polite"></p>
 </dialog>
 <dialog id="presetDialog" aria-labelledby="presetHeading"><form method="dialog" class="dialog-heading"><h2 id="presetHeading">Gerätespeicher</h2><button class="secondary" aria-label="Schließen">✕</button></form>
 <p id="presetExisting" class="muted"></p><form id="presetForm"><label for="presetFavorite">Aus Favoriten wählen</label><select id="presetFavorite"></select>

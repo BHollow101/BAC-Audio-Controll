@@ -2,6 +2,8 @@
 const $=id=>document.getElementById(id);
 let devices=[],active='',epoch=0,online=false,muted=false,drag=false,busy=false,polling=false,favoriteTarget=null,commandRevision=0,eqReady=false,eqBusy=false,radioQuery=null,radioOffset=0,radioBusy=false;
 const vol=$('volume');
+const PIONEER_KEY='pioneer';
+let selectedDevice='',pioneerConfig=null;
 const defaultArtwork=$('nowArt').getAttribute('src');
 let artworkURL='',currentSource='',sourceRequest=0,favoriteMenuTarget=null,presetTarget=null,loadedFavorites=[];
 function cleanMeta(value){
@@ -48,8 +50,7 @@ function route(id,path){return 'devices/'+encodeURIComponent(id)+'/'+path;}
 function current(){return devices.find(d=>d.id===active);}
 function controls(){
   const enabled=!!active&&online&&!busy;
-  $('infoStatus').textContent=active?(online?'Online':'Nicht verbunden'):'Kein Player';
-  $('infoStatus').classList.toggle('info-online',!!active&&online);
+  if(selectedDevice!==PIONEER_KEY)renderDeviceInfo();
   document.querySelectorAll('[data-action],#mute,#stream button,#import').forEach(b=>b.disabled=!enabled);
   $('presetSave').disabled=!enabled;
   $('openSources').disabled=!active||!online||busy;updateSourceButtons();
@@ -75,27 +76,51 @@ async function refresh(){
 }
 function node(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
 function btn(text,fn,cls='secondary'){const b=node('button',text,cls);b.type='button';b.onclick=fn;return b;}
+function pioneerName(){return pioneerConfig?.name||'Pioneer AV-Receiver';}
+function hasDevice(id){return id===PIONEER_KEY?!!pioneerConfig:devices.some(d=>d.id===id);}
+function renderDeviceInfo(){
+  const isPioneer=selectedDevice===PIONEER_KEY;
+  const d=isPioneer?pioneerConfig:current();
+  $('infoName').textContent=isPioneer?pioneerName():d?.name||'–';
+  $('infoModel').textContent=isPioneer?'Pioneer AV-Receiver':d?.model||'–';
+  $('infoIp').textContent=d?.ip||'–';$('infoPort').textContent=d?.port||'–';
+  $('infoPortLabel').textContent=isPioneer?'TCP-Port':'UPnP-Port';
+  const status=isPioneer?pioneerData.power==='on'?'Eingeschaltet':pioneerData.power==='off'?'Standby':'Nicht bestätigt':active?(online?'Online':'Nicht verbunden'):'Kein Gerät';
+  $('infoStatus').textContent=status;
+  $('infoStatus').classList.toggle('info-online',isPioneer?pioneerData.power==='on':!!active&&online);
+}
 function fillSelect(){
-  $('device').replaceChildren();if(!devices.length)$('device').append(new Option('Kein Player eingerichtet',''));
-  for(const d of devices)$('device').append(new Option(d.name,d.id));
-  $('device').value=active;$('setup').hidden=devices.length>0;
+  const select=$('device');select.replaceChildren();
+  if(!devices.length&&!pioneerConfig)select.append(new Option('Kein Gerät eingerichtet',''));
+  for(const d of devices)select.append(new Option(d.name,d.id));
+  if(pioneerConfig)select.append(new Option(pioneerName(),PIONEER_KEY));
+  select.value=selectedDevice;$('setup').hidden=devices.length>0;
 }
 async function loadDevices(preferred){
-  devices=await api('devices');
+  const [players,config]=await Promise.all([api('devices'),api('pioneer/config')]);
+  devices=players;
+  if(JSON.stringify(pioneerConfig)!==JSON.stringify(config)){
+    pioneerRevision++;pioneerConfig=config;pioneerConfigured=!!config;
+    renderPioneer({power:'unknown'});
+  }
   let saved;try{saved=localStorage.getItem('bac.device');}catch{}
-  const pick=[preferred,active,saved,devices[0]?.id].find(id=>devices.some(d=>d.id===id))||'';
+  const pick=[preferred,selectedDevice,saved,devices[0]?.id,PIONEER_KEY].find(hasDevice)||'';
   fillSelect();await selectDevice(pick);renderDevices();
 }
 async function selectDevice(id){
-  if(id&&!devices.some(d=>d.id===id))return;
-  if($('sourcesDialog').open)$('sourcesDialog').close();sourceRequest++;
-  closeFavoriteMenu();if($('presetDialog').open)$('presetDialog').close();presetTarget=null;loadedFavorites=[];
-  active=id;epoch++;$('device').value=id;try{localStorage.setItem('bac.device',id);}catch{}
-  const d=current();$('subtitle').textContent=d?'Steuerung · '+d.name:'Wähle einen Player aus.';
-  $('infoName').textContent=d?.name||'–';$('infoModel').textContent=d?.model||'–';$('infoIp').textContent=d?.ip||'–';$('infoPort').textContent=d?.port||'–';
-  resetStatus();resetEq();$('stations').replaceChildren(node('p','Keine Sender importiert.','muted'));
+  if(id&&!hasDevice(id))return;
+  for(const dialog of ['sourcesDialog','eqDialog','radioDialog','favoriteDialog','presetDialog'])if($(dialog).open)$(dialog).close();
+  sourceRequest++;closeFavoriteMenu();presetTarget=null;favoriteTarget=null;loadedFavorites=[];
+  const isPioneer=id===PIONEER_KEY;
+  selectedDevice=id;active=isPioneer?'':id;epoch++;
+  $('device').value=id;try{localStorage.setItem('bac.device',id);}catch{}
+  $('playerView').hidden=isPioneer;$('pioneerView').hidden=!isPioneer;
+  resetStatus();resetEq();renderDeviceInfo();
+  $('stations').replaceChildren(node('p','Keine Sender importiert.','muted'));
   $('favorites').replaceChildren(node('p','Keine Favoriten.','muted'));
-  if(id){refresh();await loadLists(id,epoch);}
+  if(isPioneer){
+    $('pioneerHeading').textContent=pioneerName();refreshPioneer();
+  }else if(active){refresh();await loadLists(active,epoch);}
 }
 async function action(path,body,id=active){
   if(!id||busy||id!==active)return;
@@ -209,7 +234,7 @@ $('presetForm').onsubmit=async e=>{
 };
 function renderDevices(){
   $('savedDevices').replaceChildren();
-  if(!devices.length)$('savedDevices').append(node('p','Noch keine Geräte gespeichert.','muted'));
+  if(!devices.length&&!pioneerConfig)$('savedDevices').append(node('p','Noch keine Geräte gespeichert.','muted'));
   for(const d of devices){
     const row=node('div','','device-row'),info=node('div','','device-name');
     info.append(node('strong',d.name),node('small',d.ip+' · '+(d.model||'Player')));
@@ -220,8 +245,26 @@ function renderDevices(){
       try{await api('devices/'+d.id,'DELETE');await loadDevices();}catch(e){message(e.message,'deviceMessage');}
     },'danger'));$('savedDevices').append(row);
   }
+  if(pioneerConfig){
+    const row=node('div','','device-row'),info=node('div','','device-name');
+    info.append(node('strong',pioneerName()),node('small',pioneerConfig.ip+' · TCP '+pioneerConfig.port+' · Pioneer'));
+    row.append(info,btn('Auswählen',()=>{$('devicesDialog').close();selectDevice(PIONEER_KEY);}),btn('Bearbeiten',editPioneer),btn('Entfernen',async()=>{
+      if(pioneerBusy||!confirm(pioneerName()+' aus BAC entfernen?'))return;
+      pioneerBusy=true;pioneerRevision++;pioneerControls();
+      try{await api('pioneer/config','DELETE');await loadDevices();fillPioneerForm();message('Pioneer entfernt.','deviceMessage');}
+      catch(e){message(e.message,'deviceMessage');}
+      finally{pioneerBusy=false;pioneerControls();}
+    },'danger'));$('savedDevices').append(row);
+  }
+
 }
-function openDevices(){renderDevices();message('','deviceMessage');if(!$('devicesDialog').open)$('devicesDialog').showModal();}
+function fillPioneerForm(){
+  $('pioneerName').value=pioneerConfig?.name||'';
+  $('pioneerIp').value=pioneerConfig?.ip||'';
+  $('pioneerPort').value=pioneerConfig?.port||8102;
+}
+function openDevices(){renderDevices();fillPioneerForm();renderDeviceInfo();message('','deviceMessage');if(!$('devicesDialog').open)$('devicesDialog').showModal();}
+function editPioneer(){openDevices();$('pioneerName').focus();}
 function address(){return {ip:$('ip').value.trim(),port:Number($('port').value)};}
 let registering=false;
 async function register(d,name){
@@ -344,7 +387,7 @@ $('radioSearch').onsubmit=e=>{e.preventDefault();searchRadio();};
 $('radioMore').onclick=()=>searchRadio(true);
 
 $('device').onchange=()=>selectDevice($('device').value);
-['manage','startSetup'].forEach(id=>$(id).onclick=openDevices);
+['manage','startSetup'].forEach(id=>$(id).onclick=openDevices);$('pioneerManage').onclick=editPioneer;
 document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>action('transport/'+b.dataset.action,{}));
 $('mute').onclick=()=>action('mute',{value:!muted});
 document.querySelectorAll('[data-volume-step]').forEach(b=>b.onclick=()=>action('volume-step',{delta:Number(b.dataset.volumeStep)}));
@@ -379,6 +422,8 @@ function pioneerControls(){
   power.setAttribute('aria-label',({on:'Power: ON, ausschalten',off:'Power: OFF, einschalten'})[p.power]||'Power: unbekannt, Einschalten versuchen');
   power.setAttribute('aria-pressed',String(p.power==='on'));
   $('pioneerRefresh').disabled=pioneerBusy||pioneerPolling;
+  $('pioneerSave').disabled=pioneerBusy;
+  if(selectedDevice===PIONEER_KEY)renderDeviceInfo();
   const missing=p.power==='on'?['volume','muted','input','mode','tone'].filter(k=>p[k]==null):[];
   $('pioneerState').textContent=({on:'Eingeschaltet',off:'Standby'})[p.power]||'Status unbekannt – Power drücken, um Einschalten zu versuchen.';
   if(p.connection==='unreachable')$('pioneerState').textContent='Netzwerk nicht erreichbar · Power-Zustand unbekannt. Network Standby prüfen.';
@@ -418,25 +463,16 @@ async function refreshPioneer(){
   const revision=pioneerRevision;
   try{await readPioneer(revision);}
   catch(e){if(revision===pioneerRevision){$('pioneerMessage').textContent=e.message;renderPioneer({power:'unknown'});}}
-  finally{pioneerPolling=false;pioneerControls();}
+  finally{pioneerPolling=false;pioneerControls();if(revision!==pioneerRevision&&selectedDevice===PIONEER_KEY&&!pioneerBusy)refreshPioneer();}
 }
-async function openPioneer(){
-  $('playerView').hidden=true;$('pioneerView').hidden=false;
-  $('playerPage').setAttribute('aria-pressed','false');$('pioneerPage').setAttribute('aria-pressed','true');
-  if(pioneerBusy)return;
-  pioneerBusy=true;pioneerRevision++;pioneerControls();
-  try{const c=await api('pioneer/config');pioneerConfigured=!!c;if(c){$('pioneerIp').value=c.ip;$('pioneerPort').value=c.port;}else $('pioneerSettings').open=true;await readPioneer();}
-  catch(e){$('pioneerMessage').textContent=e.message;renderPioneer({power:'unknown'});}
-  finally{pioneerBusy=false;pioneerControls();}
-}
-$('playerPage').onclick=()=>{$('playerView').hidden=false;$('pioneerView').hidden=true;$('playerPage').setAttribute('aria-pressed','true');$('pioneerPage').setAttribute('aria-pressed','false');};
-$('pioneerPage').onclick=openPioneer;
 $('pioneerRefresh').onclick=refreshPioneer;
 $('pioneerForm').onsubmit=async e=>{
   e.preventDefault();if(pioneerBusy)return;pioneerBusy=true;pioneerRevision++;pioneerControls();
-  try{await api('pioneer/config','PUT',{ip:$('pioneerIp').value,port:Number($('pioneerPort').value)});$('pioneerMessage').textContent='Verbindung gespeichert.';pioneerConfigured=true;await readPioneer();}
-  catch(e){$('pioneerMessage').textContent=e.message;renderPioneer({power:'unknown'});}
-  finally{pioneerBusy=false;pioneerControls();}
+  try{
+    await api('pioneer/config','PUT',{name:$('pioneerName').value.trim(),ip:$('pioneerIp').value.trim(),port:Number($('pioneerPort').value)});
+    await loadDevices(PIONEER_KEY);fillPioneerForm();message('Pioneer gespeichert.','deviceMessage');
+  }catch(e){message(e.message,'deviceMessage');}
+  finally{pioneerBusy=false;pioneerControls();if(selectedDevice===PIONEER_KEY)refreshPioneer();}
 };
 async function pioneerAction(path,body){
   if(!pioneerConfigured||pioneerBusy)return;pioneerBusy=true;pioneerRevision++;pioneerControls();

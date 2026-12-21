@@ -24,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.10"
+VERSION = "0.5.0-beta.11"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -283,7 +283,7 @@ class Name(BaseModel):
 class Volume(BaseModel):
     value:int=Field(ge=0,le=100)
 class VolumeStep(BaseModel):
-    delta:Literal[-5,5]
+    delta:Literal[-5,-2,2,5]
 class Tone(BaseModel):
     band:Literal["bass","treble"]
     value:int=Field(ge=-5,le=5)
@@ -553,6 +553,7 @@ class PowerSelection(BaseModel):
 class PioneerAddress(BaseModel):
     ip:str
     port:int=Field(default=8102,ge=1,le=65535)
+    name:str|None=Field(default=None,max_length=80)
 
 def pioneer_config():
     with db() as c:
@@ -567,8 +568,20 @@ def get_pioneer_config():
 def set_pioneer_config(body:PioneerAddress):
     config={"ip":local_ip(body.ip),"port":body.port}
     with db() as c:
+        if body.name and body.name.strip():
+            config["name"]=body.name.strip()
+        elif body.name is None:
+            row=c.execute("SELECT value FROM settings WHERE key='pioneer_receiver'").fetchone()
+            if row and json.loads(row["value"]).get("name"):
+                config["name"]=json.loads(row["value"])["name"]
         c.execute("INSERT INTO settings(key,value) VALUES('pioneer_receiver',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(json.dumps(config),))
     return config
+
+@app.delete("/api/pioneer/config")
+def delete_pioneer_config():
+    with db() as c:
+        c.execute("DELETE FROM settings WHERE key='pioneer_receiver'")
+    return {"ok":True}
 
 class PioneerSession:
     """One paced TCP session per operation, reconnecting after a socket failure."""

@@ -86,7 +86,7 @@ class ApiTest(unittest.TestCase):
     def test_volume_steps_clamp_and_target(self):
         a=self.register("192.168.1.20","Kitchen","one")
         b=self.register("192.168.1.21","Study","two")
-        for player,current,delta,target,ip in [(a,24,5,29,"192.168.1.20"),(b,24,-5,19,"192.168.1.21"),(a,98,5,100,"192.168.1.20"),(b,2,-5,0,"192.168.1.21"),(a,100,5,100,"192.168.1.20")]:
+        for player,current,delta,target,ip in [(a,24,2,26,"192.168.1.20"),(b,24,-2,22,"192.168.1.21"),(a,99,2,100,"192.168.1.20"),(b,1,-2,0,"192.168.1.21"),(a,100,2,100,"192.168.1.20"),(a,24,5,29,"192.168.1.20")]:
             with patch("main.status_data",return_value={"volume":current}) as status, patch("main.soap",return_value={}) as soap:
                 r=self.client.post(f"/api/devices/{player}/volume-step",json={"delta":delta})
                 self.assertEqual(r.status_code,200,r.text)
@@ -316,6 +316,18 @@ class ApiTest(unittest.TestCase):
         with patch("main.pioneer_exchange",side_effect=OSError):
             self.assertEqual(self.client.get("/api/pioneer/status").json()["power"],"unknown")
 
+    def test_pioneer_configuration_migration_name_and_removal(self):
+        # Pre-beta.11 configuration has only an IP and port.
+        with main.db() as c:
+            c.execute("INSERT INTO settings(key,value) VALUES (?,?)", ("pioneer_receiver", json.dumps({"ip":"192.168.1.30","port":8102})))
+        self.assertEqual(self.client.get("/api/pioneer/config").json(), {"ip":"192.168.1.30","port":8102})
+        body={"ip":"192.168.1.30","port":8102,"name":"Wohnzimmer"}
+        self.assertEqual(self.client.put("/api/pioneer/config",json=body).json(),body)
+        self.assertEqual(self.client.put("/api/pioneer/config",json={"ip":"192.168.1.31"}).json()["name"],"Wohnzimmer")
+        self.assertEqual(self.client.request("DELETE","/api/pioneer/config",json={}).json(),{"ok":True})
+        self.assertIsNone(self.client.get("/api/pioneer/config").json())
+        self.assertEqual(self.client.get("/api/pioneer/status").json(),{"configured":False,"power":"unknown"})
+
     def test_pioneer_distinguishes_unreachable_from_unconfirmed(self):
         self.client.put("/api/pioneer/config",json={"ip":"192.168.1.30"})
         with patch("main.socket.create_connection",side_effect=OSError(113,"No route to host")),patch("main.time.sleep"):
@@ -491,6 +503,16 @@ class ApiTest(unittest.TestCase):
         for field in ("infoName","infoModel","infoIp","infoPort","infoStatus"):
             self.assertTrue(inside(field,"devicesDialog"))
         self.assertNotIn("manage2",layout.ids)
+        self.assertNotIn("playerPage",layout.ids)
+        self.assertNotIn("pioneerPage",layout.ids)
+        self.assertNotIn("Audio Dashboard",html)
+        self.assertTrue(inside("pioneerForm","devicesDialog"))
+        self.assertTrue(inside("pioneerName","devicesDialog"))
+        self.assertTrue(inside("stations","devicePresets"))
+        self.assertTrue(inside("import","devicePresets"))
+        self.assertNotIn("open",layout.ids["devicePresets"][0][1])
+        self.assertEqual(layout.ids["volumeDown"][0][1]["data-volume-step"],"-2")
+        self.assertEqual(layout.ids["volumeUp"][0][1]["data-volume-step"],"2")
         self.assertIn("primary-column",[attrs.get("class") for _,attrs in layout.ids["volume"][0][2]])
 
     def test_health_assets(self):

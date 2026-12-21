@@ -1,8 +1,12 @@
-# BAC Audio Control – 0.5.0 beta.10
+# BAC Audio Control – 0.5.0 beta.11
 
 Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player und Pioneer AV-Receiver. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
 
 **Beta:** Geräteerkennung und UPnP-Steuerung sind noch nicht an realer Hardware geprüft. Kein Login; ausschließlich in vertrauenswürdigen, per Firewall geschützten Heimnetzen betreiben. Nicht öffentlich über Router/Zoraxy freigeben. Andere UPnP-Geräte werden nicht automatisch als kompatibel angenommen; die Erkennung prüft die Arylic-/Linkplay-Statusschnittstelle. Die Verfügbarkeit einzelner UPnP-Befehle hängt von Gerät und Firmware ab.
+
+## Geräteauswahl (beta.11)
+
+Das Dropdown in der Kopfzeile enthält gespeicherte Arylic-/Linkplay-Player und den konfigurierten Pioneer. Über **Geräte** lässt sich der Pioneer benennen, konfigurieren, auswählen und aus BAC entfernen; vorhandene IP-/Port-Einstellungen bleiben erhalten. Die bisherige Unterstützung eines Pioneer-Hauptzonen-Receivers bleibt bestehen. Der Gerätespeicher ist standardmäßig eingeklappt. Die Lautstärke-Tasten für Linkplay ändern die Lautstärke um zwei Prozentpunkte; die Pioneer-Regelung bleibt in dB. Die alte API für 5-Prozentpunkte-Schritte bleibt kompatibel.
 
 ## DEV / PROD (beta.10)
 
