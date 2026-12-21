@@ -1,6 +1,7 @@
 """BAC Audio Control: local-only network player management."""
 import ipaddress
 import json
+import mimetypes
 import os
 import socket
 import struct
@@ -165,6 +166,9 @@ async def lifespan(app):
     yield
 
 app = FastAPI(title="BAC Audio Control", version=VERSION, docs_url=None, redoc_url=None, lifespan=lifespan)
+# Explicit image MIME types for minimal Docker images without system MIME tables.
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("image/png", ".png")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 def read_url(url, timeout=4, data=None, headers=None):
