@@ -505,9 +505,39 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(webp.content[8:12], b"WEBP")
         self.assertEqual(png.headers["content-type"], "image/png")
         self.assertEqual(png.content[:8], b"\x89PNG\r\n\x1a\n")
-        page = self.client.get("/").text
+        with patch.dict(os.environ, {"BAC_ENV": "prod"}):
+            page = self.client.get("/").text
         self.assertEqual(page.count(f"/static/bac-logo.webp?v={main.VERSION}"), 4)
         self.assertIn(f"/static/bac-icon.png?v={main.VERSION}", page)
-        self.assertIn(f"/static/bac-logo.webp?v={main.VERSION}", self.client.get("/static/dashboard.js").text)
+        self.assertIn("const defaultArtwork=$('nowArt').getAttribute('src');", self.client.get("/static/dashboard.js").text)
+
+    def test_sandbox_theme_and_assets(self):
+        for mode in ("dev", "prod", "", "unexpected"):
+            with self.subTest(mode=mode), patch.dict(os.environ, {"BAC_ENV": mode}):
+                response = self.client.get("/")
+                self.assertEqual(response.status_code, 200)
+                page = response.text
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                if mode == "dev":
+                    self.assertIn('data-environment="dev"', page)
+                    self.assertIn('<span class="sandbox-label">SANDBOX</span>', page)
+                    self.assertIn('<title>BAC Audio Control – SANDBOX</title>', page)
+                    self.assertEqual(page.count(f"/static/bac-logo-dev.webp?v={main.VERSION}"), 4)
+                    self.assertIn(f"/static/bac-icon-dev.png?v={main.VERSION}", page)
+                    self.assertNotIn("/static/bac-logo.webp", page)
+                else:
+                    self.assertIn('data-environment="prod"', page)
+                    self.assertNotIn('class="sandbox-label"', page)
+                    self.assertEqual(page.count(f"/static/bac-logo.webp?v={main.VERSION}"), 4)
+                    self.assertNotIn("/static/bac-logo-dev.webp", page)
+        for path, mime, signature in (("bac-logo-dev.webp", "image/webp", b"RIFF"),
+                                      ("bac-icon-dev.png", "image/png", b"\x89PNG")):
+            asset = self.client.get("/static/" + path)
+            self.assertEqual(asset.status_code, 200)
+            self.assertEqual(asset.headers["content-type"], mime)
+            self.assertTrue(asset.content.startswith(signature))
+        css = self.client.get("/static/style.css").text
+        self.assertIn(':root[data-environment="dev"]', css)
+        self.assertIn("--accent:#ff9a42", css)
 
 if __name__=="__main__":unittest.main()

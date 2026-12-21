@@ -1,24 +1,24 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" data-environment="prod">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BAC Audio Control</title><link rel="icon" type="image/webp" href="/static/bac-logo.webp?v=0.5.0-beta.9"><link rel="apple-touch-icon" sizes="180x180" href="/static/bac-icon.png?v=0.5.0-beta.9">
-<link rel="stylesheet" href="/static/style.css?v=0.5.0-beta.9"><script defer src="/static/dashboard.js?v=0.5.0-beta.9"></script>
+<title>BAC Audio Control</title><link rel="icon" type="image/webp" href="/static/bac-logo.webp?v=0.5.0-beta.10"><link rel="apple-touch-icon" sizes="180x180" href="/static/bac-icon.png?v=0.5.0-beta.10">
+<link rel="stylesheet" href="/static/style.css?v=0.5.0-beta.10"><script defer src="/static/dashboard.js?v=0.5.0-beta.10"></script>
 </head>
 <body>
 <div class="shell">
-<header class="topbar"><a class="brand" href="/"><img src="/static/bac-logo.webp?v=0.5.0-beta.9" alt="BAC Audio Control Logo"><span><strong>BAC</strong><small>Audio Control</small></span></a>
+<header class="topbar"><a class="brand" href="/"><img src="/static/bac-logo.webp?v=0.5.0-beta.10" alt="BAC Audio Control Logo"><span><strong>BAC</strong><small>Audio Control</small></span><!--SANDBOX_LABEL--></a>
 <div class="device-picker"><label for="device">Aktiver Player</label><select id="device" aria-label="Aktiver Player"><option value="">Kein Player eingerichtet</option></select><button id="manage" class="secondary" aria-label="Geräte verwalten">Geräte</button></div></header>
 <main>
 <nav class="receiver-nav" aria-label="Geräteseiten"><button id="playerPage" class="secondary" type="button" aria-pressed="true">Audio-Player</button><button id="pioneerPage" class="secondary" type="button" aria-pressed="false">Pioneer AV-Receiver</button></nav>
 <section id="playerView">
 <div class="heading"><div><h1>Audio Dashboard</h1><p id="subtitle">Wähle einen Player aus.</p></div><span class="status" id="connection"><i></i>Nicht verbunden</span></div>
-<section id="setup" class="panel setup" hidden><img src="/static/bac-logo.webp?v=0.5.0-beta.9" alt=""><div><h2>Deinen ersten Player einrichten</h2><p>Suche nach kompatiblen Audiogeräten im Heimnetz oder füge die IP-Adresse manuell hinzu.</p><button class="primary" id="startSetup">Player hinzufügen</button></div></section>
+<section id="setup" class="panel setup" hidden><img src="/static/bac-logo.webp?v=0.5.0-beta.10" alt=""><div><h2>Deinen ersten Player einrichten</h2><p>Suche nach kompatiblen Audiogeräten im Heimnetz oder füge die IP-Adresse manuell hinzu.</p><button class="primary" id="startSetup">Player hinzufügen</button></div></section>
 <div class="columns" id="content">
 <div class="primary-column">
 <section class="panel now">
 <div class="panel-heading"><h2>Aktuelle Wiedergabe</h2><span id="state" class="pill">–</span></div>
-<div class="media"><div class="art"><img id="nowArt" src="/static/bac-logo.webp?v=0.5.0-beta.9" alt="BAC Audio Control" referrerpolicy="no-referrer"></div><div class="track"><p id="mode" class="muted">Audio</p><h3 id="title">Keine Wiedergabe</h3><p id="artist"></p><p id="album" class="muted"></p><div id="playbackWave" class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div></div>
+<div class="media"><div class="art"><img id="nowArt" src="/static/bac-logo.webp?v=0.5.0-beta.10" alt="BAC Audio Control" referrerpolicy="no-referrer"></div><div class="track"><p id="mode" class="muted">Audio</p><h3 id="title">Keine Wiedergabe</h3><p id="artist"></p><p id="album" class="muted"></p><div id="playbackWave" class="meter" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div></div>
 <div class="transport"><button data-action="Stop" title="Stopp" aria-label="Stopp">■</button><button data-action="Play" class="play" title="Abspielen" aria-label="Abspielen">▶</button><button data-action="Pause" title="Pause" aria-label="Pause">Ⅱ</button></div>
 <div class="volume"><button id="mute" class="secondary">Stumm</button><label for="volume">Lautstärke</label><output id="volumeText">–</output><div class="volume-control"><button type="button" class="secondary step-volume" id="volumeDown" data-volume-step="-5" aria-label="Lautstärke um 5 Prozentpunkte verringern" title="−5 Prozentpunkte" disabled>−</button><input id="volume" type="range" min="0" max="100" value="0" disabled><button type="button" class="secondary step-volume" id="volumeUp" data-volume-step="5" aria-label="Lautstärke um 5 Prozentpunkte erhöhen" title="+5 Prozentpunkte" disabled>+</button></div></div>
 <div class="player-tools"><button type="button" id="openSources" class="secondary" aria-haspopup="dialog" aria-controls="sourcesDialog">⇄ Quellen</button><button type="button" id="openEq" class="secondary" aria-haspopup="dialog" aria-controls="eqDialog">♫ Equalizer</button><button type="button" id="openRadio" class="secondary" aria-haspopup="dialog" aria-controls="radioDialog">◉ Internetradio</button></div>
@@ -50,7 +50,7 @@
 <p class="muted preset-note">Network Standby muss am Receiver aktiviert sein, damit Einschalten über LAN möglich ist.</p></section>
 </div><p id="pioneerMessage" role="status" aria-live="polite"></p>
 </section>
-</main><footer><span>BAC Audio Control</span><span>0.5.0 beta.9 · Lokales Heimnetz</span></footer>
+</main><footer><span>BAC Audio Control</span><span>0.5.0 beta.10 · Lokales Heimnetz</span></footer>
 </div>
 <dialog id="sourcesDialog" class="source-dialog" aria-labelledby="sourcesHeading"><form method="dialog" class="dialog-heading"><h2 id="sourcesHeading">Wiedergabequellen</h2><button aria-label="Schließen" class="secondary">✕</button></form>
 <p class="muted" id="sourcePlayer"></p><p id="sourceStatus" role="status" aria-live="polite"></p>

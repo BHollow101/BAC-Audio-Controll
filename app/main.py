@@ -20,11 +20,11 @@ from typing import Literal
 from xml.sax.saxutils import escape
 
 from fastapi import FastAPI, HTTPException, Request, Query
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.9"
+VERSION = "0.5.0-beta.10"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -423,7 +423,15 @@ def set_equalizer(did:str,body:Tone):
     return device_call(lambda:eq_control(d,body))
 
 @app.get("/")
-def index(): return FileResponse(ROOT/"index.html")
+def index():
+    page = (ROOT / "index.html").read_text(encoding="utf-8")
+    if os.getenv("BAC_ENV", "prod").strip().lower() == "dev":
+        page = page.replace('data-environment="prod"', 'data-environment="dev"', 1)
+        page = page.replace('<title>BAC Audio Control</title>', '<title>BAC Audio Control – SANDBOX</title>', 1)
+        page = page.replace('<!--SANDBOX_LABEL-->', '<span class="sandbox-label">SANDBOX</span>', 1)
+        page = page.replace('/static/bac-logo.webp', '/static/bac-logo-dev.webp')
+        page = page.replace('/static/bac-icon.png', '/static/bac-icon-dev.png')
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 @app.get("/health")
 def health(): return {"ok":True,"version":VERSION}
 @app.get("/api/devices")

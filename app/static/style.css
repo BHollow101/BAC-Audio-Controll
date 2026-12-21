@@ -113,3 +113,20 @@
 .pioneer-volume input{width:100%;min-width:0;accent-color:var(--accent)}
 .pioneer-grid select{display:block;max-width:none}
 @media(max-width:480px){#pioneerView .heading{flex-wrap:wrap}}
+
+/* Sandbox: use warm accents without changing the production palette or state colors. */
+:root[data-environment="dev"]{--bg:#15100d;--panel:#241b16;--panel2:#201914;--line:#594132;--muted:#c0a99a;--text:#fff4eb;--accent:#ff9a42}
+[data-environment="dev"] body{background:radial-gradient(ellipse at 70% 0%,#4a2918 0,transparent 48%),var(--bg);border-top:3px solid var(--accent)}
+[data-environment="dev"] .panel{background:linear-gradient(140deg,#34251c 0,var(--panel) 70%)}
+[data-environment="dev"] .now{background:radial-gradient(ellipse at 20% 20%,#53331f,transparent 72%),var(--panel)}
+[data-environment="dev"] .secondary{background:#33251c}
+[data-environment="dev"] input:not([type=range]),[data-environment="dev"] select,[data-environment="dev"] .device-row,[data-environment="dev"] .device-info,[data-environment="dev"] .manual-stream,[data-environment="dev"] .art img{background:#1b1511}
+[data-environment="dev"] .station,[data-environment="dev"] .tone{background:#231a15}
+[data-environment="dev"] .station img,[data-environment="dev"] .station .symbol{background:#3e2d22}
+[data-environment="dev"] .preset-empty .symbol{background:transparent}
+[data-environment="dev"] .primary,[data-environment="dev"] .transport .play{color:#201209}
+[data-environment="dev"] .transport .play{box-shadow:0 0 28px #ff9a4233}
+[data-environment="dev"] .art img{box-shadow:0 8px 40px #ff9a4219}
+[data-environment="dev"] .source-tile.source-active{background:#492b19}
+.sandbox-label{display:inline-flex;align-items:center;align-self:center;white-space:nowrap;padding:5px 9px;border-radius:7px;background:var(--accent);color:#28170b;font-size:11px;line-height:1.2;font-weight:800;letter-spacing:.07em}
+@media(max-width:390px){[data-environment="dev"] .brand{gap:8px}[data-environment="dev"] .brand img{height:50px;width:50px}.sandbox-label{padding:5px 7px;font-size:10px}}

@@ -1,8 +1,14 @@
-# BAC Audio Control – 0.5.0 beta.9
+# BAC Audio Control – 0.5.0 beta.10
 
 Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player und Pioneer AV-Receiver. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
 
 **Beta:** Geräteerkennung und UPnP-Steuerung sind noch nicht an realer Hardware geprüft. Kein Login; ausschließlich in vertrauenswürdigen, per Firewall geschützten Heimnetzen betreiben. Nicht öffentlich über Router/Zoraxy freigeben. Andere UPnP-Geräte werden nicht automatisch als kompatibel angenommen; die Erkennung prüft die Arylic-/Linkplay-Statusschnittstelle. Die Verfügbarkeit einzelner UPnP-Befehle hängt von Gerät und Firmware ab.
+
+## DEV / PROD (beta.10)
+
+Mit `BAC_ENV=dev` wird die Testinstanz orange dargestellt und im Kopfbereich sowie im Browser-Tab als SANDBOX gekennzeichnet. `BAC_ENV=prod` (Standard) behält das türkisfarbene Layout. Beide Instanzen können dasselbe Image verwenden; unterschiedliche Image-Tags, Containernamen, Ports und Datenverzeichnisse bleiben unabhängig. Bei eigenen Compose-Dateien `BAC_ENV: ${BAC_ENV:-prod}` unter `environment:` an den Container übergeben. Die Markierung ist rein visuell und ändert weder Gerätezugriff noch Datenbank.
+
+Homarr: Das eigenständige Sandbox-Icon ist unter `/static/bac-logo-dev.webp` bzw. `/static/bac-icon-dev.png` verfügbar, das PROD-Icon weiterhin unter `/static/bac-logo.webp`.
 
 ## BAC-Icon (beta.9)
 
