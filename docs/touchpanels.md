@@ -31,7 +31,7 @@ Das Panel erhält automatisch die zuletzt in BAC gespeicherten Zuordnungen.
 
 Beispiele für Action-Bodies: `{"action":"toggle"}`, `{"action":"volume_up"}`,
 `{"action":"volume_down"}`, `{"action":"preset","slot":1}`. Play und Pause
-sind ebenfalls separat verfügbar. Lautstärkeschritte sind 2 Prozentpunkte,
+und Stop sind ebenfalls separat verfügbar (`{"action":"stop"}`). Lautstärkeschritte sind 2 Prozentpunkte,
 begrenzt durch die existierende BAC-Lautstärkesteuerung auf 0–100.
 
 Der Client muss bei fehlender Verbindung einen Offline-Zustand anzeigen und

@@ -38,6 +38,15 @@ class TouchpanelTest(unittest.TestCase):
             self.assertEqual(self.client.post(self.base+"/action",json={"action":"preset","slot":1}).status_code,200)
             preset.assert_called_once_with(self.did,1)
             self.assertEqual(self.client.post(self.base+"/action",json={"action":"preset","slot":2}).status_code,400)
+    def test_stop_action(self):
+        with patch("main.transport") as call:
+            for action, expected in (("stop","Stop"),("play","Play"),("pause","Pause")):
+                call.reset_mock()
+                response=self.client.post(self.base+"/action",json={"action":action})
+                self.assertEqual(response.status_code,200,response.text)
+                call.assert_called_once_with(self.did,expected)
+            self.assertEqual(self.client.post(self.base+"/action",json={"action":"invalid"}).status_code,422)
+
     def test_validation_offline_and_crud(self):
         self.assertEqual(self.client.get("/touchpanels").status_code,200)
         self.assertIn("/touchpanels",self.client.get("/").text)
