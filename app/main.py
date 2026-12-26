@@ -24,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.11"
+VERSION = "0.5.0-beta.12"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -1058,3 +1058,119 @@ def delete_favorite(did:str,fid:str):
     with db() as c:
         if not c.execute("DELETE FROM favorites WHERE id=? AND device_id=?",(fid,did)).rowcount: raise HTTPException(404,"Favorit nicht gefunden")
     return {"ok":True}
+
+
+# Nextion panels use the same device service functions and persistent settings
+# as the web UI. No panel-supplied network addresses are used for player calls.
+class PanelLogo(BaseModel):
+    station: str = Field(min_length=1, max_length=150)
+    large: int | None = Field(default=None, ge=0, le=65534)
+    small: int | None = Field(default=None, ge=0, le=65534)
+
+class PanelConfig(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    device_id: str = Field(min_length=1, max_length=100)
+    logo_profile: str = Field(default="nextion-basic-v1", min_length=1, max_length=80)
+    logos: list[PanelLogo] = Field(default_factory=list, max_length=100)
+
+class PanelAction(BaseModel):
+    action: Literal["play", "pause", "toggle", "volume_up", "volume_down", "preset"]
+    slot: int | None = Field(default=None, ge=1, le=6)
+
+def panel_key(panel_id):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}",panel_id):
+        raise HTTPException(400,"Ungültige Panel-ID")
+    return "touchpanel:" + panel_id
+
+def panel_config(panel_id):
+    with db() as c:
+        row=c.execute("SELECT value FROM settings WHERE key=?",(panel_key(panel_id),)).fetchone()
+    if not row:
+        raise HTTPException(404,"Touchpanel nicht eingerichtet")
+    return PanelConfig.model_validate_json(row["value"])
+
+@app.get("/touchpanels")
+def touchpanel_ui():
+    page=(ROOT / "touchpanels.html").read_text(encoding="utf-8")
+    if os.getenv("BAC_ENV","prod").strip().lower()=="dev":
+        page=page.replace('data-environment="prod"','data-environment="dev"',1)
+        page=page.replace('<!--SANDBOX_LABEL-->','<span class="sandbox-label">SANDBOX</span>',1)
+        page=page.replace('/static/bac-logo.webp','/static/bac-logo-dev.webp')
+    return HTMLResponse(page,headers={"Cache-Control":"no-store"})
+
+@app.get("/api/touchpanels")
+def list_panels():
+    with db() as c:
+        return [{"id":r["key"].removeprefix("touchpanel:"),**json.loads(r["value"])}
+                for r in c.execute("SELECT key,value FROM settings WHERE key LIKE 'touchpanel:%' ORDER BY key")]
+
+@app.put("/api/touchpanels/{panel_id}")
+def save_panel(panel_id:str,body:PanelConfig):
+    key=panel_key(panel_id)
+    get_device(body.device_id)
+    names=[x.station.strip().casefold() for x in body.logos]
+    if any(not x for x in names) or len(names)!=len(set(names)):
+        raise HTTPException(400,"Logo-Zuordnungen müssen eindeutige Sendernamen haben")
+    with db() as c:
+        c.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                  (key,body.model_dump_json()))
+    return {"id":panel_id,**body.model_dump()}
+
+@app.delete("/api/touchpanels/{panel_id}")
+def delete_panel(panel_id:str):
+    with db() as c:
+        if not c.execute("DELETE FROM settings WHERE key=?",(panel_key(panel_id),)).rowcount:
+            raise HTTPException(404,"Touchpanel nicht eingerichtet")
+    return {"ok":True}
+
+def panel_logo(config,station):
+    name=str((station or {}).get("name") or "").strip().casefold()
+    return next((x for x in config.logos if x.station.strip().casefold()==name),None)
+
+@app.get("/api/touchpanels/{panel_id}/state")
+def panel_state(panel_id:str):
+    config=panel_config(panel_id)
+    did=config.device_id
+    get_device(did)
+    rows=cached_presets(did)
+    try:
+        data=status(did)
+    except HTTPException as e:
+        if e.status_code!=502: raise
+        data={"online":False}
+    station=data.get("station") or {}
+    logo=panel_logo(config,station)
+    # Match the actual stream, not just its display name, for active highlighting.
+    uri=station.get("url")
+    slots=[]
+    for slot in range(1,7):
+        row=rows.get(slot)
+        mapped=panel_logo(config,row)
+        slots.append({"slot":slot,"name":row["name"] if row else "",
+                      "available":row is not None,"logo_picture":mapped.small if mapped else None,
+                      "active":bool(data.get("online") and uri and row and row.get("url")==uri)})
+    return {"id":panel_id,"name":config.name,"logo_profile":config.logo_profile,
+            "online":bool(data.get("online")),"playing":str(data.get("status")).lower() in {"play","playing"},
+            "volume":data.get("volume"),"muted":data.get("mute"),
+            "station":station.get("name") or data.get("title") or "",
+            "detail":data.get("artist") or (data.get("source") or {}).get("label") or "",
+            "logo_picture":logo.large if logo else None,"presets":slots}
+
+@app.post("/api/touchpanels/{panel_id}/action")
+def panel_action(panel_id:str,body:PanelAction):
+    did=panel_config(panel_id).device_id
+    if body.action=="preset":
+        if body.slot is None or body.slot not in cached_presets(did):
+            raise HTTPException(400,"Speicherplatz nicht eingelesen oder leer")
+        preset(did,body.slot)
+    elif body.action=="volume_up" or body.action=="volume_down":
+        return {"ok":True,**volume_step(did,VolumeStep(delta=2 if body.action=="volume_up" else -2))}
+    elif body.action=="toggle":
+        # Serialize reading state and applying the corresponding transport operation.
+        with LOCK:
+            playing=str(status(did).get("status")).lower() in {"play","playing"}
+            transport(did,"Pause" if playing else "Play")
+    else:
+        transport(did,"Play" if body.action=="play" else "Pause")
+    return {"ok":True}
+
