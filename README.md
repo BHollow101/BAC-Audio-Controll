@@ -1,8 +1,12 @@
-# BAC Audio Control – 0.5.0 beta.11
+# BAC Audio Control – 0.5.0 beta.12
 
 Lokale Web-Anwendung zur Steuerung kompatibler Arylic-/Linkplay-Player und Pioneer AV-Receiver. Neues responsives Dashboard, BAC-Logo, manuelle IP-Einrichtung, SSDP/UPnP-Gerätesuche, gerätebezogene Steuerung und lokale Senderfavoriten.
 
 **Beta:** Geräteerkennung und UPnP-Steuerung sind noch nicht an realer Hardware geprüft. Kein Login; ausschließlich in vertrauenswürdigen, per Firewall geschützten Heimnetzen betreiben. Nicht öffentlich über Router/Zoraxy freigeben. Andere UPnP-Geräte werden nicht automatisch als kompatibel angenommen; die Erkennung prüft die Arylic-/Linkplay-Statusschnittstelle. Die Verfügbarkeit einzelner UPnP-Befehle hängt von Gerät und Firmware ab.
+
+## Touchpanels (beta.12 – DEV-Test)
+
+Die neue Seite **Touchpanels** verwaltet Nextion-Bedienpanels, Player-Zuordnungen und Logo-Bild-IDs zentral. Eine Status- und Steuer-API bietet sechs Gerätespeicherplätze, Play/Pause und 2-Prozentpunkte-Lautstärkeschritte. Der ESPHome-Client sowie die dynamische TFT-Oberfläche sind noch separat anzubinden. Siehe [Touchpanel-Dokumentation](docs/touchpanels.md). Für PROD den bisherigen festen Image-Tag beibehalten.
 
 ## Geräteauswahl (beta.11)
 

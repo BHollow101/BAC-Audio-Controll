@@ -24,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.11"
+VERSION = "0.5.0-beta.12"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
