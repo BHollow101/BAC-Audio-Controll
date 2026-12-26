@@ -24,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-VERSION = "0.5.0-beta.12"
+VERSION = "0.5.0-beta.13"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("DATA_DIR", "/data")) / "audio.sqlite3"
 NETWORKS = [ipaddress.ip_network(n.strip()) for n in os.getenv(
@@ -1074,7 +1074,7 @@ class PanelConfig(BaseModel):
     logos: list[PanelLogo] = Field(default_factory=list, max_length=100)
 
 class PanelAction(BaseModel):
-    action: Literal["play", "pause", "toggle", "volume_up", "volume_down", "preset"]
+    action: Literal["play", "pause", "stop", "toggle", "volume_up", "volume_down", "preset"]
     slot: int | None = Field(default=None, ge=1, le=6)
 
 def panel_key(panel_id):
@@ -1171,6 +1171,6 @@ def panel_action(panel_id:str,body:PanelAction):
             playing=str(status(did).get("status")).lower() in {"play","playing"}
             transport(did,"Pause" if playing else "Play")
     else:
-        transport(did,"Play" if body.action=="play" else "Pause")
+        transport(did,{"play":"Play","pause":"Pause","stop":"Stop"}[body.action])
     return {"ok":True}
 

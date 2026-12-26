@@ -41,7 +41,7 @@ async function refresh(){
     const s=await api(path(id,"/state"));if(id!==selected)return;
     const root=$("preview");root.replaceChildren(el("h3",s.station||s.name),el("p",(s.online?"Online":"Offline")+" · "+(s.volume??"–")+" % · "+s.detail));
     const actions=el("div");actions.className="form-actions";
-    for(const [label,action] of [["− 2 %","volume_down"],[s.playing?"Pause":"Play","toggle"],["+ 2 %","volume_up"]]){
+    for(const [label,action] of [["− 2 %","volume_down"],[s.playing?"Pause":"Play","toggle"],["Stop","stop"],["+ 2 %","volume_up"]]){
       const b=el("button",label);b.disabled=!s.online;b.onclick=()=>act(action);actions.append(b);
     }
     root.append(actions);const slots=el("div");slots.className="station-grid";
